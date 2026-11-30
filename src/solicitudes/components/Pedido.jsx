@@ -29,6 +29,8 @@ const lineaVacia = (base = {}) => ({
 // El monto del bidón sí se calcula (litros × precio); el del aceite no se conoce.
 const PATENTE_SIN = 'S/P'
 const KM_SIN = 1
+const KML_SIN = 1
+const PRECIO_ACEITE = 1
 const MONTO_ACEITE = 1
 
 // Grados más comunes, solo como sugerencia: el campo acepta cualquier texto.
@@ -196,8 +198,8 @@ export default function Pedido({ datos, onVehiculoNuevo }) {
         r.esAceite
           ? {
               // Vale de aceite: sin vehículo ni precio. Administración necesita las
-              // celdas completas para generar el vale: patente S/P, km 1 y monto 1
-              // (no se sabe cuánto sale).
+              // celdas completas para generar el vale: patente S/P, km/l 1, km 1,
+              // precio 1 y monto 1 (no se sabe cuánto sale).
               vehiculo: 'ACEITE (SIN VEHÍCULO)',
               patente: PATENTE_SIN,
               conductor: r.p.nombre,
@@ -205,10 +207,10 @@ export default function Pedido({ datos, onVehiculoNuevo }) {
               telefono: r.p.telefono,
               fecha: r.l.fecha,
               obra: r.l.obra.trim().toUpperCase(),
-              kmL: null,
+              kmL: KML_SIN,
               km: KM_SIN,
               combustible: r.combustible,
-              precio: null,
+              precio: PRECIO_ACEITE,
               litros: r.litros,
               monto: MONTO_ACEITE,
             }
@@ -220,7 +222,7 @@ export default function Pedido({ datos, onVehiculoNuevo }) {
               telefono: r.p.telefono,
               fecha: r.l.fecha,
               obra: r.l.obra.trim().toUpperCase(),
-              kmL: r.esBidon ? null : Number(r.v.km_l), // bidones: sin km/l
+              kmL: r.esBidon ? KML_SIN : Number(r.v.km_l), // bidones: km/l 1 por defecto
               km: r.esBidon ? KM_SIN : r.km, // bidones: km 1 por defecto
               combustible: r.combustible,
               precio: Number(r.c.precio),
