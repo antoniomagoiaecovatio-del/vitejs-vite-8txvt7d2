@@ -19,9 +19,14 @@ const lineaVacia = (base = {}) => ({
   obra: base.obra ?? '',
   modo: 'lleno',
   km: '',
-  litros: '', // solo bidones
+  litros: '', // bidones y aceite
   combustible: '', // solo bidones (vacío = el del bidón)
+  tipo: 'combustible', // 'combustible' | 'aceite' (vale de aceite: sin vehículo ni precio)
+  aceite: '', // solo aceite: tipo/grado (ej: 10W40)
 })
+
+// Grados más comunes, solo como sugerencia: el campo acepta cualquier texto.
+const ACEITES_SUGERIDOS = ['10W40', '15W40', '5W30', '5W40', '20W50', '75W90', '80W90', 'ATF', 'Hidráulico']
 
 function leerBorrador() {
   try {
@@ -63,8 +68,21 @@ export default function Pedido({ datos, onVehiculoNuevo }) {
   const resueltas = useMemo(
     () =>
       lineas.map((l) => {
-        const v = vehiculos.find((x) => x.id === l.vehiculoId)
         const p = personal.find((x) => x.id === l.conductorId)
+        if (l.tipo === 'aceite') {
+          // Vale de aceite: conductor asignado, sin vehículo/patente y sin precio.
+          const pedidos = Number(String(l.litros ?? '').replace(',', '.'))
+          const litros = pedidos > 0 ? redondear2(pedidos) : null
+          const errores = {}
+          if (!(l.aceite ?? '').trim()) errores.aceite = 'Escribí el tipo de aceite'
+          if (!(pedidos > 0)) errores.litros = 'Ingresá la cantidad'
+          else if (pedidos > 100) errores.litros = 'Revisá la cantidad (más de 100)'
+          if (!p || !p.activo) errores.conductor = 'Elegí un conductor'
+          if (!l.fecha) errores.fecha = 'Elegí la fecha'
+          if (!l.obra.trim()) errores.obra = 'Escribí la obra'
+          return { l, v: undefined, p, c: undefined, esBidon: false, esAceite: true, combustible: `Aceite ${(l.aceite ?? '').trim()}`.trim(), km: null, litros, monto: null, errores }
+        }
+        const v = vehiculos.find((x) => x.id === l.vehiculoId)
         const esBidon = !!v && categoriaDe(v) === 'bidon'
         const combustible = esBidon ? l.combustible || v.combustible : v?.combustible
         const c = v && precioDe(combustible)
@@ -90,7 +108,7 @@ export default function Pedido({ datos, onVehiculoNuevo }) {
         if (!l.fecha) errores.fecha = 'Elegí la fecha'
         if (!l.obra.trim()) errores.obra = 'Escribí la obra'
         if (v && !c) errores.vehiculo = `No hay precio para "${combustible}"`
-        return { l, v, p, c, esBidon, combustible, km, litros, monto, errores }
+        return { l, v, p, c, esBidon, esAceite: false, combustible, km, litros, monto, errores }
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [lineas, vehiculos, personal, combustibles, kmLleno],
@@ -135,6 +153,20 @@ export default function Pedido({ datos, onVehiculoNuevo }) {
       }),
     )
   }
+  // Pasa una carga de combustible a vale de aceite (y viceversa). El vale de
+  // aceite no lleva vehículo, así que se suelta el vehículo elegido y se
+  // descarta el conductor que solo era una sugerencia del vehículo.
+  function cambiarTipo(uid, tipo) {
+    setLineas((ls) =>
+      ls.map((l) => {
+        if (l.uid !== uid || l.tipo === tipo) return l
+        const conductor = l.conductorSugerido ? { conductorId: '', conductorSugerido: false } : {}
+        return tipo === 'aceite'
+          ? { ...l, ...conductor, tipo, vehiculoId: '', litros: l.litros || '1', aceite: l.aceite ?? '' }
+          : { ...l, ...conductor, tipo, litros: '' }
+      }),
+    )
+  }
   const agregar = () => setLineas((ls) => [...ls, lineaVacia(ls.at(-1))])
   const quitar = (uid) => setLineas((ls) => (ls.length > 1 ? ls.filter((l) => l.uid !== uid) : [lineaVacia()]))
   const confirmar = useConfirm()
@@ -154,21 +186,40 @@ export default function Pedido({ datos, onVehiculoNuevo }) {
     }
     setGenerando(true)
     try {
-      const filas = resueltas.map((r) => ({
-        vehiculo: r.v.modelo,
-        patente: r.v.patente,
-        conductor: r.p.nombre,
-        dni: r.p.dni,
-        telefono: r.p.telefono,
-        fecha: r.l.fecha,
-        obra: r.l.obra.trim().toUpperCase(),
-        kmL: r.esBidon ? null : Number(r.v.km_l), // bidones: sin km/l ni km
-        km: r.km,
-        combustible: r.combustible,
-        precio: Number(r.c.precio),
-        litros: r.litros,
-        monto: r.monto,
-      }))
+      const filas = resueltas.map((r) =>
+        r.esAceite
+          ? {
+              // Vale de aceite: sin vehículo/patente, sin km ni precio ni monto.
+              vehiculo: 'ACEITE (SIN VEHÍCULO)',
+              patente: null,
+              conductor: r.p.nombre,
+              dni: r.p.dni,
+              telefono: r.p.telefono,
+              fecha: r.l.fecha,
+              obra: r.l.obra.trim().toUpperCase(),
+              kmL: null,
+              km: null,
+              combustible: r.combustible,
+              precio: null,
+              litros: r.litros,
+              monto: null,
+            }
+          : {
+              vehiculo: r.v.modelo,
+              patente: r.v.patente,
+              conductor: r.p.nombre,
+              dni: r.p.dni,
+              telefono: r.p.telefono,
+              fecha: r.l.fecha,
+              obra: r.l.obra.trim().toUpperCase(),
+              kmL: r.esBidon ? null : Number(r.v.km_l), // bidones: sin km/l ni km
+              km: r.km,
+              combustible: r.combustible,
+              precio: Number(r.c.precio),
+              litros: r.litros,
+              monto: r.monto,
+            },
+      )
       const plantilla = await fetch('/plantilla-rpo-03-20.xlsx').then((res) => {
         if (!res.ok) throw new Error('No se encontró la plantilla del Excel')
         return res.arrayBuffer()
@@ -177,7 +228,7 @@ export default function Pedido({ datos, onVehiculoNuevo }) {
       const buffer = await generarExcel(plantilla, { filas, combustibles, personal: personalActivo })
       const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
       setArchivo({ nombre: nombreArchivo(filas), blob })
-      registrarUso('solicitudes', 'combustible', { cargas: filas.length })
+      registrarUso('solicitudes', 'combustible', { cargas: filas.length, aceites: resueltas.filter((r) => r.esAceite).length })
       toast.success('Excel generado', { description: 'Envialo por WhatsApp o descargalo.' })
     } catch (e) {
       setError(e.message)
@@ -205,9 +256,10 @@ export default function Pedido({ datos, onVehiculoNuevo }) {
   const file = archivo && new File([archivo.blob], archivo.nombre, { type: archivo.blob.type })
   const puedeCompartirArchivo = !!file && !!navigator.canShare?.({ files: [file] })
   const obras = [...new Set(lineas.map((l) => l.obra.trim().toUpperCase()).filter(Boolean))]
+  const nAceites = lineas.filter((l) => l.tipo === 'aceite').length
   const mensaje = [
     'Hola, ¿cómo estás? Te adjunto la solicitud de combustible (RPO 03 20).',
-    `${lineas.length} ${lineas.length === 1 ? 'carga' : 'cargas'} · Total ${pesos(total)}`,
+    `${lineas.length} ${lineas.length === 1 ? 'carga' : 'cargas'}${nAceites ? ` (${nAceites} de aceite)` : ''} · Total ${pesos(total)}`,
     `Obra: ${obras.join(', ')}`,
     '¡Gracias!',
   ].join('\n')
@@ -260,15 +312,21 @@ export default function Pedido({ datos, onVehiculoNuevo }) {
       <div className="flex items-end justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-gray-50">Solicitud de combustible</h2>
-          <p className="text-xs text-gray-400">Cargá los vehículos y bidones; se genera el Excel RPO 03 20 para enviar por WhatsApp.</p>
+          <p className="text-xs text-gray-400">Cargá los vehículos, bidones y vales de aceite; se genera el Excel RPO 03 20 para enviar por WhatsApp.</p>
         </div>
         <Button variante="secundario" onClick={nuevoPedido} className="shrink-0">
           <RiEraserLine className="size-4" /> <span className="hidden sm:inline">Limpiar todo</span>
         </Button>
       </div>
 
+      <datalist id="aceites-sugeridos">
+        {ACEITES_SUGERIDOS.map((a) => (
+          <option key={a} value={a} />
+        ))}
+      </datalist>
+
       {resueltas.map((r, i) => {
-        const { l, v, c, esBidon } = r
+        const { l, v, c, esBidon, esAceite } = r
         const habitual = habitualDe(v)
         const err = intentoGenerar ? r.errores : {}
         const conErrores = intentoGenerar && Object.keys(r.errores).length > 0
@@ -279,13 +337,62 @@ export default function Pedido({ datos, onVehiculoNuevo }) {
                 <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-gray-800 text-xs font-semibold text-gray-300">
                   {i + 1}
                 </span>
-                <h3 className="truncate text-sm font-semibold text-gray-200">{v ? etiquetaVehiculo(v) : 'Nueva carga'}</h3>
+                <h3 className="truncate text-sm font-semibold text-gray-200">
+                  {esAceite ? `Vale de aceite${l.aceite?.trim() ? ' · ' + l.aceite.trim() : ''}` : v ? etiquetaVehiculo(v) : 'Nueva carga'}
+                </h3>
                 {esBidon && <Badge color="ambar">bidón</Badge>}
+                {esAceite && <Badge color="ambar">aceite</Badge>}
               </div>
               <Button variante="fantasma" className="px-2 py-1 text-gray-400" onClick={() => quitar(l.uid)} aria-label="Quitar carga">
                 <RiDeleteBinLine className="size-4" /> <span className="hidden sm:inline">Quitar</span>
               </Button>
             </div>
+            <Segmentado
+              className="mb-3 sm:max-w-xs"
+              opciones={[
+                ['combustible', 'Combustible'],
+                ['aceite', 'Aceite'],
+              ]}
+              valor={esAceite ? 'aceite' : 'combustible'}
+              onCambio={(tipo) => cambiarTipo(l.uid, tipo)}
+            />
+            {esAceite ? (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <Campo label="Tipo de aceite" error={err.aceite} className="sm:col-span-2">
+                  <Input
+                    value={l.aceite ?? ''}
+                    error={err.aceite}
+                    list="aceites-sugeridos"
+                    placeholder="Ej: 10W40"
+                    onChange={(e) => actualizar(l.uid, { aceite: e.target.value })}
+                  />
+                </Campo>
+                <Campo label="Cantidad (litros)" error={err.litros} className="sm:col-span-2">
+                  <Input
+                    value={l.litros ?? ''}
+                    error={err.litros}
+                    inputMode="decimal"
+                    placeholder="Ej: 1"
+                    onChange={(e) => actualizar(l.uid, { litros: e.target.value.replace(/[^\d,.]/g, '') })}
+                  />
+                </Campo>
+                <Campo label="Conductor" error={err.conductor} className="sm:col-span-2">
+                  <Combobox
+                    valor={l.conductorId}
+                    error={err.conductor}
+                    placeholder="Buscar conductor…"
+                    grupos={gruposPersonal}
+                    onCambio={(id) => actualizar(l.uid, { conductorId: id, conductorSugerido: false })}
+                  />
+                </Campo>
+                <Campo label="Fecha" error={err.fecha}>
+                  <Input type="date" value={l.fecha} error={err.fecha} onChange={(e) => actualizar(l.uid, { fecha: e.target.value })} />
+                </Campo>
+                <Campo label="Obra" error={err.obra}>
+                  <Input value={l.obra} error={err.obra} placeholder="Ej: VGB E3" onChange={(e) => actualizar(l.uid, { obra: e.target.value })} />
+                </Campo>
+              </div>
+            ) : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <Campo label={esBidon ? 'Vehículo / bidón' : 'Vehículo'} error={err.vehiculo} className="sm:col-span-2">
                 <Combobox
@@ -378,6 +485,14 @@ export default function Pedido({ datos, onVehiculoNuevo }) {
                 </>
               )}
             </div>
+            )}
+            {esAceite && (
+              <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md bg-gray-950/60 px-3 py-2 text-xs text-gray-400">
+                <span>{r.combustible}</span>
+                <span>{numero(r.litros)} litros</span>
+                <span className="ml-auto text-sm text-gray-400">sin vehículo · sin precio</span>
+              </div>
+            )}
             {v && (
               <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md bg-gray-950/60 px-3 py-2 text-xs text-gray-400">
                 <span>{r.combustible}</span>
