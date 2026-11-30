@@ -25,6 +25,12 @@ const lineaVacia = (base = {}) => ({
   aceite: '', // solo aceite: tipo/grado (ej: 10W40)
 })
 
+// Valores por defecto en el Excel para bidones y aceite (sin patente ni km reales).
+// El monto del bidón sí se calcula (litros × precio); el del aceite no se conoce.
+const PATENTE_SIN = 'S/P'
+const KM_SIN = 1
+const MONTO_ACEITE = 1
+
 // Grados más comunes, solo como sugerencia: el campo acepta cualquier texto.
 const ACEITES_SUGERIDOS = ['10W40', '15W40', '5W30', '5W40', '20W50', '75W90', '80W90', 'ATF', 'Hidráulico']
 
@@ -189,31 +195,33 @@ export default function Pedido({ datos, onVehiculoNuevo }) {
       const filas = resueltas.map((r) =>
         r.esAceite
           ? {
-              // Vale de aceite: sin vehículo/patente, sin km ni precio ni monto.
+              // Vale de aceite: sin vehículo ni precio. Administración necesita las
+              // celdas completas para generar el vale: patente S/P, km 1 y monto 1
+              // (no se sabe cuánto sale).
               vehiculo: 'ACEITE (SIN VEHÍCULO)',
-              patente: null,
+              patente: PATENTE_SIN,
               conductor: r.p.nombre,
               dni: r.p.dni,
               telefono: r.p.telefono,
               fecha: r.l.fecha,
               obra: r.l.obra.trim().toUpperCase(),
               kmL: null,
-              km: null,
+              km: KM_SIN,
               combustible: r.combustible,
               precio: null,
               litros: r.litros,
-              monto: null,
+              monto: MONTO_ACEITE,
             }
           : {
               vehiculo: r.v.modelo,
-              patente: r.v.patente,
+              patente: r.esBidon ? PATENTE_SIN : r.v.patente, // bidones: S/P
               conductor: r.p.nombre,
               dni: r.p.dni,
               telefono: r.p.telefono,
               fecha: r.l.fecha,
               obra: r.l.obra.trim().toUpperCase(),
-              kmL: r.esBidon ? null : Number(r.v.km_l), // bidones: sin km/l ni km
-              km: r.km,
+              kmL: r.esBidon ? null : Number(r.v.km_l), // bidones: sin km/l
+              km: r.esBidon ? KM_SIN : r.km, // bidones: km 1 por defecto
               combustible: r.combustible,
               precio: Number(r.c.precio),
               litros: r.litros,
