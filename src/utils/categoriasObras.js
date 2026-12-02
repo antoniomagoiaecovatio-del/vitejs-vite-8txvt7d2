@@ -123,3 +123,23 @@ export const PUNTOS_HS = [[2, 0], [3.5, 0.15], [5, 0.3], [7, 0.45], [9, 0.6], [1
 export const PUNTOS_DESVIO = [[-30, 0], [-10, 0.2], [0, 0.4], [10, 0.6], [25, 0.85], [50, 1]];
 export const tHs = (v) => interpolar(v, PUNTOS_HS);
 export const tDesvio = (pct) => interpolar(pct, PUNTOS_DESVIO);
+
+/**
+ * Recta de tendencia (mínimos cuadrados) sobre valores en orden cronológico.
+ * Devuelve null con menos de 3 valores. `sentido`: 'baja' (menos horas = más eficiencia),
+ * 'sube' o 'estable' (cambio menor al 5 % del promedio entre la primera y la última obra).
+ */
+export const tendenciaLineal = (valores) => {
+  const n = valores.length;
+  if (n < 3) return null;
+  const mx = (n - 1) / 2;
+  const my = valores.reduce((s, v) => s + v, 0) / n;
+  const pendiente =
+    valores.reduce((s, v, i) => s + (i - mx) * (v - my), 0) /
+    valores.reduce((s, _, i) => s + (i - mx) ** 2, 0);
+  const puntos = valores.map((_, i) => Math.max(0, my + pendiente * (i - mx)));
+  const inicio = puntos[0];
+  const fin = puntos[n - 1];
+  const sentido = Math.abs(fin - inicio) < my * 0.05 ? 'estable' : fin < inicio ? 'baja' : 'sube';
+  return { puntos, inicio, fin, pct: inicio > 0 ? ((fin - inicio) / inicio) * 100 : null, sentido };
+};

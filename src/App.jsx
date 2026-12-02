@@ -6,7 +6,7 @@ import { Card } from './components/Card/Card';
 import BenchmarkObras from './BenchmarkObras';
 import GraficoComparativoObras from './GraficoComparativoObras';
 import ProyectoDetalle from './ProyectoDetalle';
-import { calcularDesvios, colorEscala, tDesvio, mezclarColores } from './utils/categoriasObras';
+import { calcularDesvios, colorEscala, tDesvio, mezclarColores, tendenciaLineal } from './utils/categoriasObras';
 import { Badge } from './components/Badge/Badge';
 import { registrarUso } from './auth/registroUso';
 import { Button } from './components/Button/Button';
@@ -3977,10 +3977,10 @@ const [busquedaProyecto, setBusquedaProyecto] = useState('');
   const [vistaHs, setVistaHs] = useState('obras');
   // Año de la evolución: 'todo' o un año (ej. '2025').
   const [anioHs, setAnioHs] = useState('todo');
-  // Tipo de instalación de la evolución: 'todas' o 'En techo' / 'En suelo' / 'Cochera Solar'.
-  const [implHs, setImplHs] = useState('todas');
-  // Rango de potencia de la obra: 'todos' o una de las etiquetas de rango.
-  const [rangoHs, setRangoHs] = useState('todos');
+  // Tipos de instalación de la evolución (se pueden elegir varios; vacío = todas).
+  const [implHs, setImplHs] = useState([]);
+  // Rangos de potencia de la evolución (se pueden elegir varios; vacío = todos).
+  const [rangoHs, setRangoHs] = useState([]);
   // Gráfico de Hs MO/kWp ampliado a pantalla completa.
   const [hsPantalla, setHsPantalla] = useState(false);
   useEffect(() => {
@@ -4839,16 +4839,25 @@ const [busquedaProyecto, setBusquedaProyecto] = useState('');
     const visibles = evolucionHs.puntos.filter(
       (q) =>
         (anioHs === 'todo' || String(q.anio) === anioHs) &&
-        (implHs === 'todas' || q.implantacion === implHs) &&
-        (rangoHs === 'todos' || q.rango === rangoHs)
+        (implHs.length === 0 || implHs.includes(q.implantacion)) &&
+        (rangoHs.length === 0 || rangoHs.includes(q.rango))
     );
+    // Línea de tendencia sobre las obras visibles (menos horas = más eficiencia).
+    const tendencia = tendenciaLineal(visibles.map((q) => q.hs));
+    const datos = tendencia ? visibles.map((q, i) => ({ ...q, tendencia: tendencia.puntos[i] })) : visibles;
+    const colorTendencia =
+      !tendencia || tendencia.sentido === 'estable' ? '#b9c7c9' : tendencia.sentido === 'baja' ? '#95de1d' : '#ff9f4a';
+    const mezcla =
+      new Set(visibles.map((q) => q.rango)).size > 1 || new Set(visibles.map((q) => q.implantacion)).size > 1;
+    const alternar = (setter, valor) =>
+      setter((sel) => (sel.includes(valor) ? sel.filter((x) => x !== valor) : [...sel, valor]));
     const implantaciones = ['En techo', 'En suelo', 'Cochera Solar'].filter((i) =>
       evolucionHs.puntos.some((q) => q.implantacion === i)
     );
     const rangos = OPCIONES_POTENCIA_LABELS.filter((r) =>
       evolucionHs.puntos.some((q) => q.rango === r)
     );
-    const hayFiltros = anioHs !== 'todo' || implHs !== 'todas' || rangoHs !== 'todos';
+    const hayFiltros = anioHs !== 'todo' || implHs.length > 0 || rangoHs.length > 0;
     // Con "todo" se marca dónde empieza cada año.
     const inicioAnio = [];
     if (anioHs === 'todo') {
@@ -4887,19 +4896,19 @@ const [busquedaProyecto, setBusquedaProyecto] = useState('');
                 ],
                 [
                   'Instalación',
-                  ['todas', ...implantaciones].map((i) =>
-                    chip(i === 'todas' ? 'Todas' : i, implHs === i, () => setImplHs(i))
-                  ),
+                  [
+                    chip('Todas', implHs.length === 0, () => setImplHs([])),
+                    ...implantaciones.map((i) => chip(i, implHs.includes(i), () => alternar(setImplHs, i))),
+                  ],
                 ],
                 [
                   'Rango de potencia',
-                  ['todos', ...rangos].map((r) =>
-                    chip(
-                      r === 'todos' ? 'Todos' : r.replace(' kWp)', ')'),
-                      rangoHs === r,
-                      () => setRangoHs(r)
-                    )
-                  ),
+                  [
+                    chip('Todos', rangoHs.length === 0, () => setRangoHs([])),
+                    ...rangos.map((r) =>
+                      chip(r.replace(' kWp)', ')'), rangoHs.includes(r), () => alternar(setRangoHs, r))
+                    ),
+                  ],
                 ],
               ].map(([titulo, chips]) => (
                 <tr key={titulo} className="border-b border-gray-800 last:border-0">
@@ -4919,8 +4928,8 @@ const [busquedaProyecto, setBusquedaProyecto] = useState('');
                 type="button"
                 onClick={() => {
                   setAnioHs('todo');
-                  setImplHs('todas');
-                  setRangoHs('todos');
+                  setImplHs([]);
+                  setRangoHs([]);
                 }}
                 className="text-[11px] font-semibold text-[#95de1d] hover:underline"
               >
@@ -4929,6 +4938,30 @@ const [busquedaProyecto, setBusquedaProyecto] = useState('');
             </div>
           )}
         </div>
+
+        {visibles.length > 0 && (
+          <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+            {tendencia ? (
+              <>
+                <span className="inline-block w-5 border-t-2 border-dashed" style={{ borderColor: colorTendencia }} />
+                <span className="font-bold" style={{ color: colorTendencia }}>
+                  {tendencia.sentido === 'baja'
+                    ? '▼ La eficiencia tiende a mejorar'
+                    : tendencia.sentido === 'sube'
+                      ? '▲ La eficiencia tiende a empeorar'
+                      : '≈ La eficiencia se mantiene estable'}
+                </span>
+                <span className="text-gray-400">
+                  Tendencia: de {tendencia.inicio.toFixed(1)} a {tendencia.fin.toFixed(1)} Hs MO/kWp
+                  {tendencia.pct !== null && ` (${tendencia.pct > 0 ? '+' : ''}${tendencia.pct.toFixed(0)} %)`}
+                </span>
+                {visibles.length < 6 && <span className="text-gray-500">· pocas obras, tomala como orientativa</span>}
+              </>
+            ) : (
+              <span className="text-gray-500">Se necesitan al menos 3 obras para trazar la tendencia.</span>
+            )}
+          </div>
+        )}
 
         {visibles.length === 0 ? (
           <div
@@ -4941,7 +4974,7 @@ const [busquedaProyecto, setBusquedaProyecto] = useState('');
           <div style={{ height: grande ? 'calc(100vh - 330px)' : 250, minHeight: 250 }}>
             <ResponsiveContainer width="100%" height="100%">
               <LineChart
-                data={visibles}
+                data={datos}
                 margin={{ top: 14, right: 8, bottom: grande ? 120 : 90, left: -10 }}
               >
                 <CartesianGrid strokeDasharray="3 3" stroke="#2c5059" />
@@ -4991,6 +5024,18 @@ const [busquedaProyecto, setBusquedaProyecto] = useState('');
                   )}
                   activeDot={{ r: 7 }}
                 />
+                {tendencia && (
+                  <Line
+                    type="linear"
+                    dataKey="tendencia"
+                    stroke={colorTendencia}
+                    strokeWidth={2}
+                    strokeDasharray="7 5"
+                    dot={false}
+                    activeDot={false}
+                    isAnimationActive={false}
+                  />
+                )}
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -4998,7 +5043,8 @@ const [busquedaProyecto, setBusquedaProyecto] = useState('');
         <div className="mt-1 text-[10px] text-gray-500 dark:text-gray-500">
           {visibles.length} {visibles.length === 1 ? 'obra' : 'obras'}, ordenadas por
           fecha de inicio (de la más antigua a la más reciente); el color indica su
-          rango de Hs MO/kWp.
+          rango de Hs MO/kWp. Podés elegir varias instalaciones y rangos a la vez.
+          {mezcla && ' La selección mezcla tamaños o instalaciones distintas, y eso también mueve la tendencia.'}
           {evolucionHs.sinFecha > 0 &&
             ` ${evolucionHs.sinFecha} ${
               evolucionHs.sinFecha === 1 ? 'obra' : 'obras'
