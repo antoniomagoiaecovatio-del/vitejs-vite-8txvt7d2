@@ -4,7 +4,6 @@ import * as Recharts from 'recharts';
 
 import { Card } from './components/Card/Card';
 import BenchmarkObras from './BenchmarkObras';
-import GraficoComparativoObras from './GraficoComparativoObras';
 import ProyectoDetalle from './ProyectoDetalle';
 import { calcularDesvios, colorEscala, tDesvio, mezclarColores, tendenciaLineal } from './utils/categoriasObras';
 import { Badge } from './components/Badge/Badge';
@@ -3975,6 +3974,8 @@ const [busquedaProyecto, setBusquedaProyecto] = useState('');
   const [modalKpi, setModalKpi] = useState(null);
   // Gráfico de Hs MO/kWp: 'obras' (por obra) o 'tiempo' (evolución mensual).
   const [vistaHs, setVistaHs] = useState('obras');
+  // Orden del gráfico por obra: 'valor' (menor a mayor) o 'fecha' (más recientes primero).
+  const [ordenGraficoObras, setOrdenGraficoObras] = useState('valor');
   // Año de la evolución: 'todo' o un año (ej. '2025').
   const [anioHs, setAnioHs] = useState('todo');
   // Tipos de instalación de la evolución (se pueden elegir varios; vacío = todas).
@@ -4709,17 +4710,27 @@ const [busquedaProyecto, setBusquedaProyecto] = useState('');
     };
   }, [potenciaInstalada]);
 
+  // Gráfico "por obra": sigue los filtros del Detalle de obras. Se ordena por
+  // indicador o cronológicamente (más recientes primero, igual que la tabla).
   const barData = useMemo(
     () =>
-      obras
+      obrasFiltradas
         .filter((o) => o.hs_mo_kwp != null)
-        .sort((a, b) => a.hs_mo_kwp - b.hs_mo_kwp)
+        .sort((a, b) => {
+          if (ordenGraficoObras !== 'fecha') return a.hs_mo_kwp - b.hs_mo_kwp;
+          if (a.fecha_inicio && b.fecha_inicio) {
+            return b.fecha_inicio.localeCompare(a.fecha_inicio) || b.orden - a.orden;
+          }
+          if (a.fecha_inicio) return -1;
+          if (b.fecha_inicio) return 1;
+          return b.orden - a.orden;
+        })
         .map((o) => ({
           name: o.nombre,
           value: o.hs_mo_kwp,
           fill: HsMoColor(o.hs_mo_kwp),
         })),
-    [obras]
+    [obrasFiltradas, ordenGraficoObras]
   );
 
   // Evolución del indicador en el tiempo: cada obra se ubica en el mes en que
@@ -4786,18 +4797,53 @@ const [busquedaProyecto, setBusquedaProyecto] = useState('');
   // Gráfico "por obra" (barras ordenadas por valor). `grande` = pantalla completa.
   const renderGraficoObras = (grande) => (
     <>
-      <div style={{ height: grande ? 'calc(100vh - 230px)' : 280, minHeight: 280 }}>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <span className="mr-1 text-[10px] font-semibold uppercase tracking-wider text-gray-500">Orden</span>
+          {[
+            ['valor', 'Por indicador'],
+            ['fecha', '↓ Más recientes primero'],
+          ].map(([v, texto]) => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={ordenGraficoObras === v}
+              onClick={() => setOrdenGraficoObras(v)}
+              className={cx(
+                'rounded-full border px-3 py-0.5 text-xs font-semibold transition-colors',
+                ordenGraficoObras === v
+                  ? 'border-[#95de1d] bg-[#95de1d] text-gray-900'
+                  : 'border-gray-700 text-gray-300 hover:border-gray-500'
+              )}
+            >
+              {texto}
+            </button>
+          ))}
+        </div>
+        <span className="text-[11px] text-gray-400">
+          {obrasFiltradas.length === obras.length
+            ? `${barData.length} obras · se filtra con la tabla de abajo`
+            : `${barData.length} de ${obras.length} obras, según los filtros de la tabla`}
+        </span>
+      </div>
+      <div style={{ height: grande ? 'calc(100vh - 265px)' : 280, minHeight: 280 }}>
+        {barData.length === 0 ? (
+          <div className="flex h-full items-center justify-center text-sm text-gray-500">
+            No hay obras con indicador para estos filtros.
+          </div>
+        ) : (
         <ResponsiveContainer width="100%" height="100%">
           <BarChart
             data={barData}
-            margin={{ top: 0, right: 0, bottom: grande ? 120 : 90, left: -10 }}
+            margin={{ top: 18, right: 0, bottom: barData.length <= 4 ? 20 : grande ? 120 : 90, left: -10 }}
           >
             <CartesianGrid strokeDasharray="3 3" stroke="#2c5059" />
+            {/* Con pocas obras comparadas, los nombres van horizontales y completos. */}
             <XAxis
               dataKey="name"
               tick={{ fill: '#8fa6a9', fontSize: grande ? 11 : 9 }}
-              angle={-45}
-              textAnchor="end"
+              angle={barData.length <= 4 ? 0 : -45}
+              textAnchor={barData.length <= 4 ? 'middle' : 'end'}
               interval={0}
             />
             <YAxis tick={{ fill: '#8fa6a9', fontSize: grande ? 12 : 10 }} />
@@ -4805,13 +4851,25 @@ const [busquedaProyecto, setBusquedaProyecto] = useState('');
               content={<CustomTooltip />}
               cursor={{ fill: 'rgba(255,255,255,0.04)' }}
             />
-            <Bar dataKey="value" radius={[3, 3, 0, 0]}>
+            <Bar dataKey="value" radius={[3, 3, 0, 0]} maxBarSize={64} isAnimationActive={false}>
               {barData.map((e, i) => (
                 <Cell key={i} fill={e.fill} />
               ))}
+              {/* Con pocas obras se escribe el valor sobre cada barra para compararlas. */}
+              {barData.length <= 15 && (
+                <LabelList
+                  dataKey="value"
+                  position="top"
+                  formatter={(v) => Number(v).toFixed(2)}
+                  fill="#f4f8f8"
+                  fontSize={grande ? 13 : 11}
+                  fontWeight={700}
+                />
+              )}
             </Bar>
           </BarChart>
         </ResponsiveContainer>
+        )}
       </div>
       <div className="mt-2 flex flex-wrap gap-3">
         {[
@@ -13837,12 +13895,6 @@ const dataAnio =
               </div>
             )}
           </div>
-
-          <GraficoComparativoObras
-            obras={obrasFiltradas}
-            promedio={resumenTabla.promedioHsTabla}
-            colorDe={HsMoColor}
-          />
 
           <div
             style={{
