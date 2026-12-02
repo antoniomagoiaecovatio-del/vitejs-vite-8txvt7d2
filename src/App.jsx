@@ -4845,8 +4845,8 @@ const [busquedaProyecto, setBusquedaProyecto] = useState('');
     // Línea de tendencia sobre las obras visibles (menos horas = más eficiencia).
     const tendencia = tendenciaLineal(visibles.map((q) => q.hs));
     const datos = tendencia ? visibles.map((q, i) => ({ ...q, tendencia: tendencia.puntos[i] })) : visibles;
-    const colorTendencia =
-      !tendencia || tendencia.sentido === 'estable' ? '#b9c7c9' : tendencia.sentido === 'baja' ? '#95de1d' : '#ff9f4a';
+    // Violeta: no se usa en las barras ni en los puntos, así la tendencia se distingue.
+    const COLOR_TENDENCIA = '#c4a7ff';
     const mezcla =
       new Set(visibles.map((q) => q.rango)).size > 1 || new Set(visibles.map((q) => q.implantacion)).size > 1;
     const alternar = (setter, valor) =>
@@ -4939,39 +4939,49 @@ const [busquedaProyecto, setBusquedaProyecto] = useState('');
           )}
         </div>
 
-        {visibles.length > 0 && (
-          <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-            {tendencia ? (
-              <>
-                <span className="inline-block w-5 border-t-2 border-dashed" style={{ borderColor: colorTendencia }} />
-                <span className="font-bold" style={{ color: colorTendencia }}>
-                  {tendencia.sentido === 'baja'
-                    ? '▼ La eficiencia tiende a mejorar'
-                    : tendencia.sentido === 'sube'
-                      ? '▲ La eficiencia tiende a empeorar'
-                      : '≈ La eficiencia se mantiene estable'}
-                </span>
-                <span className="text-gray-400">
-                  Tendencia: de {tendencia.inicio.toFixed(1)} a {tendencia.fin.toFixed(1)} Hs MO/kWp
-                  {tendencia.pct !== null && ` (${tendencia.pct > 0 ? '+' : ''}${tendencia.pct.toFixed(0)} %)`}
-                </span>
-                {visibles.length < 6 && <span className="text-gray-500">· pocas obras, tomala como orientativa</span>}
-              </>
-            ) : (
-              <span className="text-gray-500">Se necesitan al menos 3 obras para trazar la tendencia.</span>
+        {/* Tendencia: dato estratégico. Fila sobria, con un color propio (el mismo de la línea punteada). */}
+        {tendencia ? (
+          <div
+            role="status"
+            className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-lg px-3.5 py-2"
+            style={{ background: COLOR_TENDENCIA + '17' }}
+          >
+            <span className="text-[10px] font-semibold uppercase tracking-widest" style={{ color: COLOR_TENDENCIA }}>
+              Tendencia
+            </span>
+            <span className="text-[15px] font-semibold text-white">
+              {tendencia.sentido === 'baja'
+                ? 'La eficiencia mejora'
+                : tendencia.sentido === 'sube'
+                  ? 'La eficiencia empeora'
+                  : 'La eficiencia se mantiene estable'}
+            </span>
+            {tendencia.pct !== null && (
+              <span className="text-[15px] font-bold tabular-nums" style={{ color: COLOR_TENDENCIA }}>
+                {tendencia.sentido === 'baja' ? '↘' : tendencia.sentido === 'sube' ? '↗' : '→'} {tendencia.pct > 0 ? '+' : ''}
+                {tendencia.pct.toFixed(0)} %
+              </span>
             )}
+            <span className="ml-auto text-xs text-gray-300 tabular-nums">
+              {tendencia.inicio.toFixed(1)} → {tendencia.fin.toFixed(1)} Hs MO/kWp
+              {visibles.length < 6 && ' · pocas obras, orientativa'}
+            </span>
           </div>
+        ) : (
+          visibles.length > 0 && (
+            <div className="mb-2 text-xs text-gray-400">Se necesitan al menos 3 obras para trazar la tendencia.</div>
+          )
         )}
 
         {visibles.length === 0 ? (
           <div
             className="flex items-center justify-center text-sm text-gray-500"
-            style={{ height: grande ? 'calc(100vh - 330px)' : 250, minHeight: 250 }}
+            style={{ height: grande ? 'calc(100vh - 355px)' : 250, minHeight: 250 }}
           >
             No hay obras con estos filtros.
           </div>
         ) : (
-          <div style={{ height: grande ? 'calc(100vh - 330px)' : 250, minHeight: 250 }}>
+          <div style={{ height: grande ? 'calc(100vh - 355px)' : 250, minHeight: 250 }}>
             <ResponsiveContainer width="100%" height="100%">
               <LineChart
                 data={datos}
@@ -5028,7 +5038,7 @@ const [busquedaProyecto, setBusquedaProyecto] = useState('');
                   <Line
                     type="linear"
                     dataKey="tendencia"
-                    stroke={colorTendencia}
+                    stroke={COLOR_TENDENCIA}
                     strokeWidth={2}
                     strokeDasharray="7 5"
                     dot={false}
