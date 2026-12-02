@@ -2,11 +2,9 @@
 // Mismos rangos y mismas reglas que el Estimador del tablero y el informe mensual.
 
 export const RANGOS = [
-  { id: 'micro', label: 'Micro (1–4 kWp)', corto: 'Micro', max: 4 },
-  { id: 'pequena', label: 'Pequeña (5–12 kWp)', corto: 'Pequeña', max: 12 },
+  { id: 'chica', label: 'Chica (hasta 12 kWp)', corto: 'Chica', max: 12 },
   { id: 'mediana', label: 'Mediana (13–40 kWp)', corto: 'Mediana', max: 40 },
-  { id: 'grande', label: 'Grande (41–99 kWp)', corto: 'Grande', max: 99 },
-  { id: 'muy_grande', label: 'Muy grande (100–300 kWp)', corto: 'Muy grande', max: 300 },
+  { id: 'grande', label: 'Grande (41–300 kWp)', corto: 'Grande', max: 300 },
   { id: 'parque', label: 'Parque solar (>300 kWp)', corto: 'Parque', max: Infinity },
 ];
 export const IMPLANTACIONES = ['En techo', 'En suelo', 'Cochera Solar', 'Residencial'];

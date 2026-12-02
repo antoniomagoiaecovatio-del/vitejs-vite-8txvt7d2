@@ -4,8 +4,9 @@ import * as Recharts from 'recharts';
 
 import { Card } from './components/Card/Card';
 import BenchmarkObras from './BenchmarkObras';
+import GraficoComparativoObras from './GraficoComparativoObras';
 import ProyectoDetalle from './ProyectoDetalle';
-import { calcularDesvios, colorEscala, tDesvio, aclarar } from './utils/categoriasObras';
+import { calcularDesvios, colorEscala, tDesvio, mezclarColores } from './utils/categoriasObras';
 import { Badge } from './components/Badge/Badge';
 import { registrarUso } from './auth/registroUso';
 import { Button } from './components/Button/Button';
@@ -937,26 +938,20 @@ const getPowerRange = (kwp) => {
   const n = Number(kwp);
 
   if (Number.isNaN(n) || n <= 0) return 'sin_dato';
-  if (n <= 4) return 'micro';
-  if (n <= 12) return 'pequena';
+  if (n <= 12) return 'chica';
   if (n <= 40) return 'mediana';
-  if (n <= 99) return 'grande';
-  if (n <= 300) return 'muy_grande';
+  if (n <= 300) return 'grande';
   return 'parque';
 };
 
 const getPowerRangeLabel = (range) => {
   switch (range) {
-    case 'micro':
-      return 'Micro (1–4 kWp)';
-    case 'pequena':
-      return 'Pequeña (5–12 kWp)';
+    case 'chica':
+      return 'Chica (hasta 12 kWp)';
     case 'mediana':
       return 'Mediana (13–40 kWp)';
     case 'grande':
-      return 'Grande (41–99 kWp)';
-    case 'muy_grande':
-      return 'Muy grande (100–300 kWp)';
+      return 'Grande (41–300 kWp)';
     case 'parque':
       return 'Parque solar (>300 kWp)';
     default:
@@ -2153,11 +2148,9 @@ const colorDesvioMO = (pct) => {
 };
 
 const OPCIONES_POTENCIA_LABELS = [
-  'micro',
-  'pequena',
+  'chica',
   'mediana',
   'grande',
-  'muy_grande',
   'parque',
 ].map(getPowerRangeLabel);
 
@@ -6057,7 +6050,7 @@ const dataAnio =
 
     const conUsd = obras.filter((o) => o.desvioUsd !== null);
 
-    const porRango = ['micro', 'pequena', 'mediana', 'grande', 'muy_grande', 'parque']
+    const porRango = ['chica', 'mediana', 'grande', 'parque']
       .map((clave) => {
         const lista = obras.filter((o) => o.rango === clave);
 
@@ -13693,7 +13686,9 @@ const dataAnio =
                   {(() => {
                     const d = desviosObras.get(o.nombre);
                     if (!d || d.pct === null) return <span style={{ color: '#55787f' }}>—</span>;
-                    const c = aclarar(colorEscala(tDesvio(d.pct)), 0.2);
+                    // Color apagado a propósito: no debe confundirse con el del indicador de la izquierda.
+                    // Solo la flecha conserva un tinte suave (mejor o peor que su categoría).
+                    const tinte = mezclarColores(colorEscala(tDesvio(d.pct)), '#b9c7c9', 0.55);
                     const cat = d.nivel === 'rango' ? `rango ${d.etiqueta}` : d.etiqueta;
                     return (
                       <span
@@ -13702,17 +13697,17 @@ const dataAnio =
                       >
                         <span
                           style={{
-                            background: c + '22',
-                            color: c,
-                            fontWeight: 800,
-                            fontSize: 15,
-                            padding: '1px 8px',
-                            borderRadius: 4,
+                            color: '#9fb3b6',
+                            fontWeight: 500,
+                            fontSize: 13,
                             whiteSpace: 'nowrap',
                             flexShrink: 0,
                           }}
                         >
-                          {Math.abs(d.pct) < 5 ? '≈' : d.pct < 0 ? '▼' : '▲'} {Math.abs(d.pct).toFixed(0)} %
+                          <span style={{ color: tinte, fontSize: 10 }}>
+                            {Math.abs(d.pct) < 5 ? '≈' : d.pct < 0 ? '▼' : '▲'}
+                          </span>{' '}
+                          {Math.abs(d.pct).toFixed(0)} %
                         </span>
                       </span>
                     );
@@ -13786,6 +13781,12 @@ const dataAnio =
               </div>
             )}
           </div>
+
+          <GraficoComparativoObras
+            obras={obrasFiltradas}
+            promedio={resumenTabla.promedioHsTabla}
+            colorDe={HsMoColor}
+          />
 
           <div
             style={{
