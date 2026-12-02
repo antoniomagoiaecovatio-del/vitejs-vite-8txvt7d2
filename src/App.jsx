@@ -4617,10 +4617,12 @@ const [busquedaProyecto, setBusquedaProyecto] = useState('');
       (s, o) => s + (Number(o.kwp) || 0),
       0
     );
+    // Ponderado por kWp (horas totales sobre kWp totales), igual que el tablero de categorías.
     const obrasConHs = obrasFiltradas.filter((o) => o.hs_mo_kwp != null);
-    const promedioHsTabla = obrasConHs.length
-      ? obrasConHs.reduce((s, o) => s + Number(o.hs_mo_kwp), 0) /
-        obrasConHs.length
+    const kwpConHs = obrasConHs.reduce((s, o) => s + (Number(o.kwp) || 0), 0);
+    const promedioHsTabla = kwpConHs
+      ? obrasConHs.reduce((s, o) => s + Number(o.hs_mo_kwp) * (Number(o.kwp) || 0), 0) /
+        kwpConHs
       : null;
     return { totalKwpTabla, promedioHsTabla };
   }, [obrasFiltradas]);
@@ -4641,11 +4643,9 @@ const [busquedaProyecto, setBusquedaProyecto] = useState('');
       .filter((o) => o.avance === 100)
       .reduce((s, o) => s + (Number(o.kwp) || 0), 0);
     const conHs = obras.filter((o) => o.hs_mo_kwp != null);
-    const avgHs = conHs.length
-      ? (
-          conHs.reduce((s, o) => s + Number(o.hs_mo_kwp), 0) / conHs.length
-        ).toFixed(1)
-      : '-';
+    const promedioSimpleHs = conHs.length
+      ? conHs.reduce((s, o) => s + Number(o.hs_mo_kwp), 0) / conHs.length
+      : null;
     // Detalle para las ventanas de "Prom. HS MO/kWp" y "Capacidad total".
     const listaHs = [...conHs].sort(
       (a, b) => Number(a.hs_mo_kwp) - Number(b.hs_mo_kwp)
@@ -4657,6 +4657,8 @@ const [busquedaProyecto, setBusquedaProyecto] = useState('');
           0
         ) / sumaKwpHs
       : null;
+    // El promedio general que se muestra es el ponderado por kWp.
+    const avgHs = hsPonderado != null ? hsPonderado.toFixed(1) : '-';
     const porEstado = Object.values(
       obras.reduce((acc, o) => {
         const k = o.estado || 'Sin estado';
@@ -4674,7 +4676,7 @@ const [busquedaProyecto, setBusquedaProyecto] = useState('');
       kwpInstalado,
       avgHs,
       listaHs,
-      hsPonderado,
+      promedioSimpleHs,
       porEstado,
       obrasInstaladas,
     };
@@ -12931,7 +12933,7 @@ const dataAnio =
               {
                 label: 'Prom. HS MO/kWp',
                 value: stats.avgHs !== '-' ? stats.avgHs : '—',
-                sub: 'promedio general',
+                sub: 'promedio general ponderado por kWp',
                 color: '#f4f8f8',
                 isHs: true,
                 icon: RiDashboardLine,
@@ -13072,10 +13074,10 @@ const dataAnio =
                   </span>
                 </div>
                 <div className="mt-2 text-sm text-gray-300">
-                  Es el <strong>promedio simple</strong> del indicador (horas de
-                  mano de obra por kWp instalado) de las obras que tienen ese
-                  dato cargado: se suman los indicadores y se divide por la
-                  cantidad de obras.
+                  Es el <strong>promedio ponderado por kWp</strong> de las obras
+                  que tienen el dato cargado: las horas de mano de obra de todas
+                  ellas divididas por todos sus kWp instalados. Cada obra pesa
+                  según su tamaño.
                 </div>
               </div>
               <div className="grid grid-cols-3 gap-2 text-center">
@@ -13101,14 +13103,15 @@ const dataAnio =
               </div>
               <div className="rounded-xl border border-white/5 bg-gray-800/60 p-3 text-sm text-gray-300">
                 <div>
-                  <strong className="text-white">Ponderado por kWp:</strong>{' '}
-                  {stats.hsPonderado != null
-                    ? stats.hsPonderado.toFixed(2)
+                  <strong className="text-white">Promedio simple:</strong>{' '}
+                  {stats.promedioSimpleHs != null
+                    ? stats.promedioSimpleHs.toFixed(2)
                     : '—'}{' '}
-                  HS MO / kWp (para comparar: las obras grandes pesan más).
+                  HS MO / kWp (para comparar: todas las obras pesan igual, sin
+                  importar su tamaño).
                 </div>
                 <div className="mt-1.5 text-xs text-gray-400">
-                  Este promedio incluye todas las obras con indicador, también
+                  Los dos promedios incluyen todas las obras con indicador, también
                   las "Alto" y "Crítico" (naranja y rojo). El estimador de
                   duración de obras las excluye para sugerir un valor.
                 </div>
@@ -13856,7 +13859,15 @@ const dataAnio =
                   fontWeight: 700,
                 }}
               >
-                <span style={{ color: '#f4f8f8' }}>TOTAL / PROMEDIO</span>
+                <span style={{ color: '#f4f8f8' }}>
+                  TOTAL / PROMEDIO
+                  <span
+                    title="Horas de mano de obra totales divididas por los kWp totales de las obras filtradas"
+                    style={{ display: 'block', fontSize: 10, fontWeight: 400, color: '#8fa6a9' }}
+                  >
+                    promedio ponderado por kWp
+                  </span>
+                </span>
                 <span style={{ color: '#ffc933' }}>
                   {formatKwp(resumenTabla.totalKwpTabla)}
                 </span>
