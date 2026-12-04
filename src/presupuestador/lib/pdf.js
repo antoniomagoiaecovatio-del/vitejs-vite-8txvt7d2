@@ -4,7 +4,8 @@ import regularUrl from '../../cables/assets/fonts/Roboto-Regular.ttf?url'
 import boldUrl from '../../cables/assets/fonts/Roboto-Bold.ttf?url'
 import { etiquetas } from './etiquetas'
 import { f0, f2, usd, fechaCorta, slug } from './formato'
-import { num } from './calculo'
+import { num, repartoViatico, textoDias } from './calculo'
+import { marcarDatos } from './importar'
 
 const n0 = (v) => num(v) ?? 0
 
@@ -286,19 +287,19 @@ function construirCliente({ JsPDF, fuentes, logo, d, calc }) {
 const personasPor = (v, uno, varios) => `${f0.format(n0(v))} ${n0(v) === 1 ? uno : varios}`
 
 // Detalle del viático por persona (método de Solicitudes)
-function textoViatico(d, calc) {
+function textoViatico(d, calc, v) {
   if (!d.viaticos) return 'No incluidos'
   const t = calc.tarifas
-  const dias = calc.diasViaje
-  if (calc.manual) return `${dias} ${dias === 1 ? 'día' : 'días'} × ARS ${f0.format(Math.round((calc.diarioManual || 0) * (1 + t.comision / 100)))} (otro monto, incl. ${f0.format(t.comision)} % comisión)`
-  const base = dias === 1 ? `1 día en el día` : `${dias} días: ${dias - 1} con pernocte + regreso`
-  return `${base} · ARS ${f0.format(calc.viaticoPersonaArs)}/persona (incl. ${f0.format(t.comision)} % comisión)`
+  if (calc.manual) return `${textoDias(v.dias)} × ARS ${f0.format(Math.round((calc.diarioManual || 0) * (1 + t.comision / 100)))} (otro monto, incl. ${f0.format(t.comision)} % comisión)`
+  return `${repartoViatico(v)} · ARS ${f0.format(v.porPersonaArs)}/persona (incl. ${f0.format(t.comision)} % comisión)`
 }
 
 function construirInterno({ JsPDF, fuentes, logo, d, calc, config }) {
   const lab = etiquetas(d.tipo)
   const u = nuevoDoc(JsPDF, fuentes)
   const { doc, T, rect, linea, envolver, ancho } = u
+  // Los datos van dentro del PDF interno para poder volver a cargarlo en la herramienta
+  doc.setProperties({ title: 'Presupuesto interno', keywords: marcarDatos(d, calc.totalInterno) })
   encabezado(u, logo, `PRESUPUESTO INTERNO DE ${lab.internoTitulo}`, 'Desglose de costos (USD) · uso interno')
   // sello
   rect(ML, 47, CW, 7.5, [253, 240, 210], 1.5)
@@ -324,8 +325,8 @@ function construirInterno({ JsPDF, fuentes, logo, d, calc, config }) {
     ['Mano de obra – Ingenieros', `USD ${f2.format(n0(p.moIngenieroUsd))}/día · ${personasPor(d.ingenieros, 'ingeniero', 'ingenieros')} × ${f2.format(n0(d.diasIngenieros)).replace(',00', '')} días`, `${f2.format(calc.jornadasIng)} jornadas`, calc.moIng],
     ['Mano de obra – Técnicos', `USD ${f2.format(n0(p.moTecnicoUsd))}/día · ${personasPor(d.tecnicos, 'técnico', 'técnicos')} × ${f2.format(n0(d.diasTecnicos)).replace(',00', '')} días`, `${f2.format(calc.jornadasTec)} jornadas`, calc.moTec],
     ['Alojamiento', `Valor noche/persona: ${ars(n0(p.alojamientoNoche))} ARS · ${f0.format(n0(d.noches))} ${n0(d.noches) === 1 ? 'noche' : 'noches'} × ${f0.format(n0(d.ingenieros) + n0(d.tecnicos))} pers.`, `${f2.format(calc.personasNoche)} noches-persona`, calc.alojamiento],
-    ['Viáticos – Ingenieros', textoViatico(d, calc), `${f0.format(n0(d.ingenieros))} ${n0(d.ingenieros) === 1 ? 'persona' : 'personas'}`, calc.viaticosIng],
-    ['Viáticos – Técnicos', textoViatico(d, calc), `${f0.format(n0(d.tecnicos))} ${n0(d.tecnicos) === 1 ? 'persona' : 'personas'}`, calc.viaticosTec],
+    ['Viáticos – Ingenieros', textoViatico(d, calc, calc.viaticoIng), `${f0.format(n0(d.ingenieros))} ${n0(d.ingenieros) === 1 ? 'persona' : 'personas'}`, calc.viaticosIng],
+    ['Viáticos – Técnicos', textoViatico(d, calc, calc.viaticoTec), `${f0.format(n0(d.tecnicos))} ${n0(d.tecnicos) === 1 ? 'persona' : 'personas'}`, calc.viaticosTec],
   ]
   const fila = (a, b, c, v, i, fuerte = false) => {
     const det = envolver(b, 62, 8.4)

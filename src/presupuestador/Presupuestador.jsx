@@ -3,17 +3,17 @@
 // y el precio para el cliente (con la ganancia), y se descargan el PDF del cliente, el PDF interno y el Excel.
 // Pide usuario y contraseña (muestra costos y ganancia). Los presupuestos no se guardan; la configuración sí,
 // compartida por todo el equipo (ver lib/datos.js).
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   RiLogoutBoxRLine, RiFileTextLine, RiSettings3Line, RiFilePdf2Line, RiFileExcel2Line, RiAddLine, RiSaveLine,
-  RiRestartLine, RiEyeOffLine,
+  RiRestartLine, RiEyeOffLine, RiUpload2Line,
 } from '@remixicon/react'
 import { Toaster, toast } from 'sonner'
 import RequiereLogin from '../auth/RequiereLogin'
 import { MODO_DEMO } from '../auth/auth'
 import { Aviso, Button, Campo, Card, Input, Segmentado, Select, Seccion, cx } from '../solicitudes/components/ui'
 import { TabNavigation, TabNavigationLink } from '../solicitudes/tremor/TabNavigation'
-import { calcular, num } from './lib/calculo'
+import { calcular, num, repartoViatico, textoDias } from './lib/calculo'
 import { CONFIG_INICIAL, FILAS_REPUESTOS, TIPOS_SERVICIO, datosVacios } from './lib/config'
 import { cargarFlota } from './lib/flota'
 import { registrarUso } from '../auth/registroUso'
@@ -109,6 +109,14 @@ function Contenido({ email, salir }) {
 // ───────────────────────────── campos ─────────────────────────────
 
 // Número escrito con coma o punto; solo deja dígitos, coma y punto
+/** Grupos con gente cargada, cada uno con sus días de viático */
+function gruposViatico(d, calc) {
+  return [
+    { nombre: 'Ingenieros', corto: 'ing.', personas: num(d.ingenieros) ?? 0, v: calc.viaticoIng },
+    { nombre: 'Técnicos', corto: 'téc.', personas: num(d.tecnicos) ?? 0, v: calc.viaticoTec },
+  ].filter((g) => g.personas > 0)
+}
+
 function Numero({ value, onChange, ...props }) {
   return (
     <Input
@@ -192,7 +200,28 @@ function PestanaPresupuesto({ config, flota, tarifas, irAConfig }) {
     }
   }
 
+  // Volver a cargar un presupuesto desde su PDF interno
+  const [carga, setCarga] = useState(null) // { archivo, previo, totalPdf, completo } | { error }
+  const archivoRef = useRef(null)
+  const cargarPdf = async (e) => {
+    const archivo = e.target.files?.[0]
+    e.target.value = '' // para poder elegir el mismo archivo otra vez
+    if (!archivo) return
+    try {
+      const { leerPdfInterno } = await import('./lib/importar')
+      const r = await leerPdfInterno(await archivo.arrayBuffer())
+      setCarga({ archivo: archivo.name, previo: d, totalPdf: r.totalPdf, completo: r.completo })
+      setD(r.d)
+      setExtra(0)
+    } catch (err) {
+      console.error(err)
+      setCarga({ error: err.message || 'No se pudo leer el PDF.' })
+    }
+  }
+  const difiere = carga?.totalPdf != null && Math.abs(carga.totalPdf - calc.totalInterno) > 0.011
+
   const nuevo = () => {
+    setCarga(null)
     setD(datosVacios(hoyISO()))
     setExtra(0)
     setConfirmaNuevo(false)
@@ -203,6 +232,31 @@ function PestanaPresupuesto({ config, flota, tarifas, irAConfig }) {
     <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_390px]">
       {/* ─────────── formulario ─────────── */}
       <div className="grid min-w-0 gap-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <input ref={archivoRef} type="file" accept="application/pdf,.pdf" className="hidden" onChange={cargarPdf} />
+          <Button variante="secundario" onClick={() => archivoRef.current?.click()}>
+            <RiUpload2Line className="size-4" />Cargar PDF interno
+          </Button>
+          <span className="text-xs text-gray-500">Para seguir con un presupuesto ya descargado, sin volver a cargar los datos.</span>
+        </div>
+        {carga?.error && <Aviso tipo="error">{carga.error}</Aviso>}
+        {carga && !carga.error && (
+          <Aviso tipo={difiere || (d.vehiculo && !hayVehiculo) ? 'alerta' : 'info'}>
+            <p>Datos cargados desde <b className="break-all">{carga.archivo}</b>. Revisalos antes de volver a descargar.</p>
+            {carga.totalPdf != null && (
+              <p className="mt-1">
+                Total interno en el PDF: <b>{usd(carga.totalPdf)}</b> · ahora: <b>{usd(calc.totalInterno)}</b>
+                {difiere ? '. La diferencia sale de cambios en el cálculo, en los precios o en el tipo de cambio, o de lo que hayas editado.' : '. Coinciden.'}
+              </p>
+            )}
+            {!carga.completo && <p className="mt-1">Ese PDF no guarda las notas ni la validez: quedaron las que vienen por defecto.</p>}
+            {d.vehiculo && !hayVehiculo && <p className="mt-1">El vehículo «{d.vehiculo}» no está en la lista: elegilo de nuevo.</p>}
+            <div className="mt-2 flex gap-4">
+              <button type="button" className="font-semibold underline" onClick={() => { setD(carga.previo); setCarga(null) }}>Deshacer la carga</button>
+              <button type="button" className="underline" onClick={() => setCarga(null)}>Cerrar aviso</button>
+            </div>
+          </Aviso>
+        )}
         <Seccion titulo="1 · Datos del proyecto">
           <div className="grid gap-3 sm:grid-cols-2">
             <Campo label="Cliente"><Input value={d.cliente} onChange={(e) => set('cliente', e.target.value)} placeholder="Nombre del cliente" /></Campo>
@@ -247,7 +301,7 @@ function PestanaPresupuesto({ config, flota, tarifas, irAConfig }) {
           </Seccion>
           <Seccion titulo="4 · Estadía">
             <div className="grid gap-3">
-              <Campo label="Noches de alojamiento" ayuda="Se cobra por cada persona (ingenieros + técnicos). Define los días del viaje: noches + 1."><Numero value={d.noches} onChange={(v) => set('noches', v)} /></Campo>
+              <Campo label="Noches de alojamiento" ayuda="Se cobra por cada persona (ingenieros + técnicos). Dejalo vacío si van y vuelven en el día."><Numero value={d.noches} onChange={(v) => set('noches', v)} /></Campo>
               <Grupo label="Incluir viáticos"><Segmentado opciones={[['si', 'Sí'], ['no', 'No']]} valor={d.viaticos ? 'si' : 'no'} onCambio={(v) => set('viaticos', v === 'si')} /></Grupo>
             </div>
           </Seccion>
@@ -275,7 +329,7 @@ function PestanaPresupuesto({ config, flota, tarifas, irAConfig }) {
                   </div>
                 ))}
                 <p className="text-xs text-gray-500 sm:col-span-3">
-                  1 día = viaje en el día. Más días = pernocte cada día y el último a tarifa de regreso. Los días del viaje son las noches + 1 (cargá las noches en Estadía).
+                  El viático se cuenta por los días de cada grupo (ver Personal). Sin noches, cada día es un viaje en el día. Con noches, cada una paga pernocte y se suma el día de regreso.
                   Los valores se cambian en Solicitudes → Configuración.
                 </p>
               </div>
@@ -295,11 +349,17 @@ function PestanaPresupuesto({ config, flota, tarifas, irAConfig }) {
                 </div>
               </div>
             )}
-            <p className="mt-3 text-sm text-gray-300">
-              Viaje de <b>{calc.diasViaje} {calc.diasViaje === 1 ? 'día' : 'días'}</b>
-              {!calc.manual && (calc.diasViaje === 1 ? ' (en el día)' : ` (${calc.diasViaje - 1} con pernocte + regreso)`)}: viático de{' '}
-              <b>$ {f0.format(calc.viaticoPersonaArs)}</b> por persona, con {f0.format(tarifas.comision)} % de comisión incluida.
-            </p>
+            <div className="mt-3 grid gap-1 text-sm text-gray-300">
+              {gruposViatico(d, calc).map((g) => (
+                <p key={g.nombre}>
+                  {g.nombre}: <b>{calc.manual ? textoDias(g.v.dias) : repartoViatico(g.v)}</b> → viático de{' '}
+                  <b>$ {f0.format(g.v.porPersonaArs)}</b> por persona.
+                </p>
+              ))}
+              <p className="text-xs text-gray-500">
+                {gruposViatico(d, calc).length ? `Con ${f0.format(tarifas.comision)} % de comisión incluida.` : 'Cargá la cantidad de ingenieros o técnicos en Personal.'}
+              </p>
+            </div>
           </Seccion>
         )}
 
@@ -386,7 +446,7 @@ function PestanaPresupuesto({ config, flota, tarifas, irAConfig }) {
           <Fila rotulo="Mano de obra · Ingenieros" detalle={`${f0.format(num(d.ingenieros) ?? 0)} × ${f2.format(num(d.diasIngenieros) ?? 0).replace(',00', '')} días = ${f2.format(calc.jornadasIng)} jornadas`} valor={f2.format(calc.moIng)} tenue={calc.moIng === 0} />
           <Fila rotulo="Mano de obra · Técnicos" detalle={`${f0.format(num(d.tecnicos) ?? 0)} × ${f2.format(num(d.diasTecnicos) ?? 0).replace(',00', '')} días = ${f2.format(calc.jornadasTec)} jornadas`} valor={f2.format(calc.moTec)} tenue={calc.moTec === 0} />
           <Fila rotulo="Alojamiento" valor={f2.format(calc.alojamiento)} tenue={calc.alojamiento === 0} />
-          <Fila rotulo="Viáticos" detalle={d.viaticos ? `${calc.personas} pers. × ${calc.diasViaje} ${calc.diasViaje === 1 ? 'día' : 'días'}` : 'No incluidos'} valor={f2.format(calc.viaticos)} tenue={calc.viaticos === 0} />
+          <Fila rotulo="Viáticos" detalle={d.viaticos ? gruposViatico(d, calc).map((g) => `${g.personas} ${g.corto} × ${textoDias(g.v.dias)}`).join(' · ') : 'No incluidos'} valor={f2.format(calc.viaticos)} tenue={calc.viaticos === 0} />
           <Fila rotulo={lab.internoItems} valor={f2.format(calc.repuestos)} tenue={calc.repuestos === 0} />
           <div className="mt-2 rounded-md bg-gray-950 px-3 py-2">
             <Fila rotulo="Total interno (costo)" valor={usd(calc.totalInterno)} fuerte />

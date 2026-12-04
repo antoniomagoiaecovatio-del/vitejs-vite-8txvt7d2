@@ -16,6 +16,15 @@ export function num(v) {
 }
 const n0 = (v) => num(v) ?? 0
 
+export const textoDias = (n) => `${n} ${n === 1 ? 'día' : 'días'}`
+
+/** "2 viajes en el día", "2 días: 1 con pernocte + regreso", etc. */
+export function repartoViatico({ dias, noches, enElDia }) {
+  const viajes = (n) => `${n} ${n === 1 ? 'viaje' : 'viajes'} en el día`
+  if (!noches) return viajes(enElDia)
+  return `${textoDias(dias)}: ${noches} con pernocte + regreso${enElDia ? ` + ${viajes(enElDia)}` : ''}`
+}
+
 /**
  * @param d       datos del presupuesto (ver datosVacios)
  * @param config  parámetros (ver CONFIG_INICIAL)
@@ -48,19 +57,28 @@ export function calcular(d, config, flota = [], tarifas = TARIFAS_DEFECTO) {
   const personasNoche = n0(d.noches) * (nIng + nTec)
   const alojamiento = aUsd(personasNoche * n0(config.alojamientoNoche))
 
-  // Viáticos: mismo método que Solicitudes. Días del viaje = noches + 1 (se cuentan el primer y el último día).
-  //   1 día  → tarifa "en el día";  N días → (N−1) × "con pernocte" + 1 × "día de regreso".
-  // La comisión de la tarjeta prepaga va incluida en cada monto. Todo en pesos enteros, convertido a USD.
+  // Viáticos: tarifas de Solicitudes. Cada grupo cobra por sus días de trabajo (fracciones hacia arriba)
+  // y nunca menos que noches + 1. Cada noche paga "con pernocte"; si hubo noches, un día paga "de regreso";
+  // los demás días son viajes "en el día". La comisión de la tarjeta prepaga va incluida en cada monto.
   const noches = Math.max(0, Math.floor(n0(d.noches)))
-  const diasViaje = noches + 1
   const personas = nIng + nTec
   const manual = d.viaticoModo === 'manual'
   // "Otro monto": valor por día (en pesos, o en USD convertido con el tipo de cambio del presupuesto), sin comisión
   const diarioManual = manual ? diarioManualARS({ moneda: d.viaticoMoneda, monto: d.viaticoMonto, tipoCambio: config.tipoCambio }) : null
-  const viaticoPersonaArs = viaticoPersona({ dias: diasViaje, modo: manual ? 'manual' : 'auto', t: tarifas, diarioManual }) ?? 0
+  const viaticoDe = (diasTrabajo) => {
+    const dias = Math.max(Math.ceil(diasTrabajo), noches + 1)
+    const enElDia = noches > 0 ? dias - noches - 1 : dias
+    const auto = (n) => viaticoPersona({ dias: n, modo: 'auto', t: tarifas }) ?? 0
+    const porPersonaArs = manual
+      ? viaticoPersona({ dias, modo: 'manual', t: tarifas, diarioManual }) ?? 0
+      : enElDia * auto(1) + (noches > 0 ? auto(noches + 1) : 0)
+    return { dias, noches, enElDia, porPersonaArs }
+  }
+  const viaticoIng = viaticoDe(dIng)
+  const viaticoTec = viaticoDe(dTec)
   const conViaticos = d.viaticos ? 1 : 0
-  const viaticosIng = aUsd(nIng * viaticoPersonaArs) * conViaticos
-  const viaticosTec = aUsd(nTec * viaticoPersonaArs) * conViaticos
+  const viaticosIng = aUsd(nIng * viaticoIng.porPersonaArs) * conViaticos
+  const viaticosTec = aUsd(nTec * viaticoTec.porPersonaArs) * conViaticos
   const viaticos = viaticosIng + viaticosTec
 
   // Repuestos / actividades: cantidad × costo unitario (una fila suma si tiene cantidad)
@@ -109,11 +127,11 @@ export function calcular(d, config, flota = [], tarifas = TARIFAS_DEFECTO) {
     jornadasIng,
     jornadasTec,
     personasNoche,
-    diasViaje,
+    viaticoIng,
+    viaticoTec,
     personas,
     manual,
     diarioManual,
-    viaticoPersonaArs,
     tarifas,
     filas,
     repuestos,

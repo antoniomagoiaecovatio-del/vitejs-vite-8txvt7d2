@@ -5,8 +5,8 @@
 //  - La fecha es un valor fijo (la original usa HOY() y cambia cada vez que se abre).
 //  - Los vehículos, consumos y precios de combustible salen de Solicitudes (igual que en la herramienta): van en una
 //    hoja nueva "Vehículos" y las fórmulas del combustible la usan, así que no hay límite de vehículos.
-//  - Los viáticos usan el método de Solicitudes (días del viaje = noches + 1; en el día / con pernocte + regreso; con comisión
-//    de la tarjeta prepaga). Las tarifas van al pie de la hoja Configuración (filas 35 a 40; la 40 es el modo "Otro monto")
+//  - Los viáticos usan las tarifas de Solicitudes (por los días de cada grupo, nunca menos que noches + 1; en el día /
+//    con pernocte + regreso; con comisión de la tarjeta prepaga). Las tarifas van al pie de la hoja Configuración (filas 35 a 40; la 40 es el modo "Otro monto")
 //    y las fórmulas de viáticos las leen.
 //  - Se completan las fórmulas de total de las filas 6 a 9 de "Repuestos - Servicios" (en la original estaban vacías,
 //    por lo que un repuesto cargado en esas filas no se sumaba), y el total de la hoja pasa a ser una SUMA simple.
@@ -98,18 +98,22 @@ export async function generarExcel(plantilla, { d, config, flota, tarifas, valid
     formula: `IFERROR('Ingreso de Datos'!C12*(${consumoF}/100)*${precioF}/Configuración!C5,0)`,
   }
 
-  // Viáticos: días del viaje = noches + 1; 1 día = tarifa en el día; N días = (N-1) × pernocte + regreso (con comisión, en pesos enteros)
-  const dias = "(INT('Ingreso de Datos'!C22)+1)"
+  // Viáticos (igual que calculo.js): cada grupo cobra por sus días, nunca menos que noches + 1. Sin noches, todos son
+  // viajes en el día; con noches: noches × pernocte + regreso + los días restantes en el día (con comisión, en pesos enteros)
+  const noches = "INT('Ingreso de Datos'!C22)"
   const k = '(1+Configuración!C39/100)'
-  const porPersona = `IF(Configuración!C40>0,${dias}*ROUND(Configuración!C40*${k},0),IF(${dias}=1,ROUND(Configuración!C36*${k},0),(${dias}-1)*ROUND(Configuración!C37*${k},0)+ROUND(Configuración!C38*${k},0)))`
+  const enElDia = `ROUND(Configuración!C36*${k},0)`
   const conV = "IF('Ingreso de Datos'!C23=\"Sí\",1,0)"
-  const detalleV = `IF('Ingreso de Datos'!C23="Sí",${dias}&IF(${dias}=1," día"," días")&" · ARS "&TEXT(${porPersona},"#,##0")&"/persona (incl. "&TEXT(Configuración!C39,"0")&"% comisión)","No incluidos")`
-  pi.getCell('C15').value = { formula: detalleV }
-  pi.getCell('C16').value = { formula: detalleV }
-  pi.getCell('D15').value = { formula: "'Ingreso de Datos'!C16" }
-  pi.getCell('D16').value = { formula: "'Ingreso de Datos'!C18" }
-  pi.getCell('E15').value = { formula: `IFERROR('Ingreso de Datos'!C16*${porPersona}/Configuración!C5*${conV},0)` }
-  pi.getCell('E16').value = { formula: `IFERROR('Ingreso de Datos'!C18*${porPersona}/Configuración!C5*${conV},0)` }
+  // [fila del presupuesto interno, celda de cantidad, celda de días]
+  for (const [fila, cantidad, diasGrupo] of [[15, 'C16', 'C17'], [16, 'C18', 'C19']]) {
+    const dias = `MAX(ROUNDUP('Ingreso de Datos'!${diasGrupo},0),${noches}+1)`
+    const porPersona = `IF(Configuración!C40>0,${dias}*ROUND(Configuración!C40*${k},0),IF(${noches}=0,${dias}*${enElDia},${noches}*ROUND(Configuración!C37*${k},0)+ROUND(Configuración!C38*${k},0)+(${dias}-${noches}-1)*${enElDia}))`
+    pi.getCell(`C${fila}`).value = {
+      formula: `IF('Ingreso de Datos'!C23="Sí",${dias}&IF(${dias}=1," día"," días")&" · ARS "&TEXT(${porPersona},"#,##0")&"/persona (incl. "&TEXT(Configuración!C39,"0")&"% comisión)","No incluidos")`,
+    }
+    pi.getCell(`D${fila}`).value = { formula: `'Ingreso de Datos'!${cantidad}` }
+    pi.getCell(`E${fila}`).value = { formula: `IFERROR('Ingreso de Datos'!${cantidad}*${porPersona}/Configuración!C5*${conV},0)` }
+  }
 
   // ── Ingreso de Datos
   const ws = wb.getWorksheet('Ingreso de Datos')
