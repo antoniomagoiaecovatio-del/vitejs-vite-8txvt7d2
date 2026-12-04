@@ -10,6 +10,8 @@
 //    y las fórmulas de viáticos las leen.
 //  - Se completan las fórmulas de total de las filas 6 a 9 de "Repuestos - Servicios" (en la original estaban vacías,
 //    por lo que un repuesto cargado en esas filas no se sumaba), y el total de la hoja pasa a ser una SUMA simple.
+//  - La hoja "Repuestos - Servicios" suma la columna "Al costo" (Sí / No): esas filas pasan al cliente sin el
+//    coeficiente de ganancia.
 import { num } from './calculo'
 import { diarioManualARS } from '../../solicitudes/lib/viaticos'
 import { slug, descargarArchivo } from './formato'
@@ -44,6 +46,30 @@ function acomodarDescripcion(wb, texto) {
     const row = ws.getRow(fila)
     row.height = Math.max(row.height || 15, alto)
   }
+}
+
+// Columna "Al costo" y fórmulas de precio al cliente que la respetan
+function marcarAlCosto(wb, repuestos) {
+  const rp = wb.getWorksheet('Repuestos - Servicios')
+  const pc = wb.getWorksheet('Presupuesto Cliente')
+  const pi = wb.getWorksheet('Presupuesto Interno')
+  rp.getColumn('F').width = 12
+  rp.getCell('F5').value = 'Al costo'
+  rp.getCell('F5').style = structuredClone(rp.getCell('E5').style)
+  for (let i = 0; i < 20; i++) {
+    const r = 6 + i
+    const celda = rp.getCell(`F${r}`)
+    celda.style = { ...structuredClone(rp.getCell(`D${r}`).style), numFmt: 'General', alignment: { horizontal: 'center', vertical: 'middle' } }
+    celda.value = repuestos[i]?.alCosto ? 'Sí' : null
+    celda.dataValidation = { type: 'list', allowBlank: true, formulae: ['"Sí,No"'] }
+    // Fila 20 a 39 del presupuesto del cliente = fila 6 a 25 de la hoja de repuestos
+    pc.getCell(`E${20 + i}`).value = {
+      formula: `IFERROR(IF('Repuestos - Servicios'!B${r}="","",'Repuestos - Servicios'!E${r}*(1+IF('Repuestos - Servicios'!F${r}="Sí",0,Configuración!C6))),"")`,
+    }
+  }
+  const sinPase = `SUMIF('Repuestos - Servicios'!F6:F25,"Sí",'Repuestos - Servicios'!E6:E25)`
+  pc.getCell('E15').value = { formula: `IFERROR('Repuestos - Servicios'!E27*(1+Configuración!C6)-${sinPase}*Configuración!C6,0)` }
+  pi.getCell('E21').value = { formula: `IFERROR(E20*(1+Configuración!C6)-${sinPase}*Configuración!C6,0)` }
 }
 
 export async function generarExcel(plantilla, { d, config, flota, tarifas, validezTexto, notas }) {
@@ -179,6 +205,7 @@ export async function generarExcel(plantilla, { d, config, flota, tarifas, valid
     rp.getCell(`C${r}`).value = num(f.cant)
     rp.getCell(`D${r}`).value = String(f.precio ?? '').trim() === '' ? null : num(f.precio)
   })
+  marcarAlCosto(wb, d.repuestos || [])
 
   // ── Presupuesto Cliente: condiciones y notas
   const pc = wb.getWorksheet('Presupuesto Cliente')

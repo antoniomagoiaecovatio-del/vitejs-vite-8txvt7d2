@@ -46,6 +46,6 @@ export function datosVacios(hoyISO) {
     viaticoMonto: '',
     validez: VALIDEZ_INICIAL,
     notas: [...NOTAS_INICIALES],
-    repuestos: Array.from({ length: FILAS_REPUESTOS }, () => ({ desc: '', cant: '', precio: '' })),
+    repuestos: Array.from({ length: FILAS_REPUESTOS }, () => ({ desc: '', cant: '', precio: '', alCosto: false })),
   }
 }

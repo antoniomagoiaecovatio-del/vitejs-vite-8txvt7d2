@@ -375,8 +375,12 @@ function construirInterno({ JsPDF, fuentes, logo, d, calc, config }) {
   }
   total('Subtotal servicio (sin repuestos)', usd(calc.subtotalServicio))
   total('TOTAL INTERNO (costo)', usd(calc.totalInterno), { fondo: PANEL, color: BLANCO })
-  total(`TOTAL CON ${f2.format(calc.g * 100).replace(',00', '')} % DE GANANCIA`, usd(calc.totalConGanancia), { fondo: VERDEFONDO, color: PANEL, size: 11.5, h: 12 })
+  total(`TOTAL CON ${f2.format(calc.g * 100).replace(',00', '')} % DE GANANCIA`, usd(calc.totalCliente), { fondo: VERDEFONDO, color: PANEL, size: 11.5, h: 12 })
   T(`Ganancia: ${usd(calc.ganancia)} · margen sobre el precio de venta: ${f2.format(calc.margenSobrePrecio * 100)} % (el ${f2.format(calc.g * 100).replace(',00', '')} % es un recargo sobre el costo).`, ML, y + 3, 8, 'n', GRIS)
+  if (calc.sinPase > 0) {
+    y += 4
+    T(`Sin recargo: ${usd(calc.sinPase)} en ítems marcados «al costo».`, ML, y + 3, 8, 'b', [140, 90, 0])
+  }
   y += 10
 
   // Detalle de repuestos a costo
@@ -393,6 +397,7 @@ function construirInterno({ JsPDF, fuentes, logo, d, calc, config }) {
       y = lugar(u, y, h)
       if (i % 2 === 0) rect(ML, y, CW, h, FILA)
       ls.forEach((l, k) => T(l, ML + 4, y + 5.2 + k * 4.2, 9, 'n', TEXTO))
+      if (f.alCosto) T('AL COSTO', ML + 118, y + 5.2, 7.5, 'b', [140, 90, 0], 'right')
       T(`${String(f.cant).replace('.', ',')} × ${f2.format(f.precio)}`, ML + 140, y + 5.2, 9, 'n', GRIS, 'right')
       T(f2.format(f.total), W - ML - 3, y + 5.2, 9, 'b', TEXTO, 'right')
       y += h

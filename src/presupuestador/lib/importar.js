@@ -15,7 +15,7 @@ export function marcarDatos(d, totalInterno) {
   return MARCA + btoa(bin)
 }
 
-const filaVacia = () => ({ desc: '', cant: '', precio: '' })
+const filaVacia = () => ({ desc: '', cant: '', precio: '', alCosto: false })
 const completarFilas = (filas) => Array.from({ length: FILAS_REPUESTOS }, (_, i) => ({ ...filaVacia(), ...(filas[i] || {}) }))
 const texto = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '')
 
@@ -27,7 +27,7 @@ function sanear(origen) {
     if (v === undefined) continue
     if (k === 'viaticos') d[k] = !!v
     else if (k === 'notas') d[k] = Array.isArray(v) ? v.map(texto) : d[k]
-    else if (k === 'repuestos') d[k] = completarFilas((Array.isArray(v) ? v : []).map((r) => ({ desc: texto(r?.desc), cant: texto(r?.cant), precio: texto(r?.precio) })))
+    else if (k === 'repuestos') d[k] = completarFilas((Array.isArray(v) ? v : []).map((r) => ({ desc: texto(r?.desc), cant: texto(r?.cant), precio: texto(r?.precio), alCosto: !!r?.alCosto })))
     else d[k] = texto(v)
   }
   if (!TIPOS_SERVICIO.includes(d.tipo)) d.tipo = TIPOS_SERVICIO[0]

@@ -390,18 +390,25 @@ function PestanaPresupuesto({ config, flota, tarifas, irAConfig }) {
         )}
 
         <Seccion titulo={`5 · ${lab.hojaTitulo}`}>
-          <p className="mb-3 text-xs text-gray-400">{lab.hojaAyuda} El precio se carga a <b className="text-gray-300">costo</b>: el presupuesto del cliente le suma la ganancia.</p>
+          <p className="mb-3 text-xs text-gray-400">
+            {lab.hojaAyuda} El precio se carga a <b className="text-gray-300">costo</b>: el presupuesto del cliente le suma la ganancia, salvo en las filas
+            marcadas <b className="text-gray-300">Al costo</b>.
+          </p>
           <div className="overflow-x-auto">
-            <div className="grid min-w-[34rem] grid-cols-[minmax(0,1fr)_5rem_7rem_6.5rem] gap-x-2 gap-y-1.5">
+            <div className="grid min-w-[37rem] grid-cols-[minmax(0,1fr)_5rem_7rem_4rem_6.5rem] gap-x-2 gap-y-1.5">
               <div className="text-[11px] font-medium text-gray-500">{lab.colDesc}</div>
               <div className="text-right text-[11px] font-medium text-gray-500">Cantidad</div>
               <div className="text-right text-[11px] font-medium text-gray-500">{lab.colPrecio}</div>
+              <div className="text-center text-[11px] font-medium text-gray-500" title="Sin coeficiente de ganancia">Al costo</div>
               <div className="text-right text-[11px] font-medium text-gray-500">Total (USD)</div>
               {d.repuestos.slice(0, visibles).map((r, i) => (
                 <React.Fragment key={i}>
                   <Input value={r.desc} onChange={(e) => setFila(i, 'desc', e.target.value)} aria-label={`Descripción ${i + 1}`} />
                   <Numero value={r.cant} onChange={(v) => setFila(i, 'cant', v)} className="text-right" aria-label={`Cantidad ${i + 1}`} />
                   <Numero value={r.precio} onChange={(v) => setFila(i, 'precio', v)} className="text-right" aria-label={`Costo unitario ${i + 1}`} />
+                  <label className="flex cursor-pointer items-center justify-center" title="Cobrar al costo, sin coeficiente de ganancia">
+                    <input type="checkbox" className="size-4 cursor-pointer accent-brand" checked={!!r.alCosto} onChange={(e) => setFila(i, 'alCosto', e.target.checked)} aria-label={`Al costo ${i + 1}`} />
+                  </label>
                   <div className="flex items-center justify-end text-sm tabular-nums text-gray-300">{calc.filas[i].total !== null ? f2.format(calc.filas[i].total) : ''}</div>
                 </React.Fragment>
               ))}
@@ -411,7 +418,10 @@ function PestanaPresupuesto({ config, flota, tarifas, irAConfig }) {
             {visibles < FILAS_REPUESTOS ? (
               <Button variante="secundario" onClick={() => setExtra((x) => x + 3)}><RiAddLine className="size-4" />Agregar filas</Button>
             ) : <span className="text-xs text-gray-500">Máximo {FILAS_REPUESTOS} filas.</span>}
-            <div className="text-sm text-gray-300">Total a costo: <b className="tabular-nums text-gray-50">{usd(calc.repuestos)}</b></div>
+            <div className="text-sm text-gray-300">
+              Total a costo: <b className="tabular-nums text-gray-50">{usd(calc.repuestos)}</b>
+              {calc.sinPase > 0 && <span className="text-amber-300"> · sin ganancia: <b className="tabular-nums">{usd(calc.sinPase)}</b></span>}
+            </div>
           </div>
         </Seccion>
 
@@ -435,7 +445,9 @@ function PestanaPresupuesto({ config, flota, tarifas, irAConfig }) {
         <Card className="border-brand/40">
           <div className="mb-1 text-xs font-medium uppercase tracking-wide text-gray-400">Precio para el cliente</div>
           <div className="text-3xl font-bold tabular-nums text-brand">{usd(calc.totalCliente)}</div>
-          <div className="text-xs text-gray-400">Total sin I.V.A. · incluye {f0.format(calc.g * 100)} % de ganancia</div>
+          <div className="text-xs text-gray-400">
+            Total sin I.V.A. · incluye {f0.format(calc.g * 100)} % de ganancia{calc.sinPase > 0 && `, salvo ${usd(calc.sinPase)} que van al costo`}
+          </div>
           {calc.ivaPct > 0 && (
             <div className="mt-2 text-xs text-gray-400">
               <div className="flex justify-between"><span>I.V.A. {f0.format(calc.ivaPct)} %</span><span className="tabular-nums text-gray-200">{usd(calc.iva)}</span></div>
@@ -444,7 +456,7 @@ function PestanaPresupuesto({ config, flota, tarifas, irAConfig }) {
           )}
           <div className="mt-3 border-t border-gray-800 pt-2">
             <Fila rotulo={lab.conceptoServicio} detalle="Traslado, peajes, mano de obra, viáticos y alojamiento" valor={usd(calc.servicioCliente)} />
-            <Fila rotulo={lab.conceptoItems} valor={usd(calc.repuestosCliente)} tenue={calc.repuestos === 0} />
+            <Fila rotulo={lab.conceptoItems} detalle={calc.sinPase > 0 ? `Incluye ${usd(calc.sinPase)} sin ganancia` : undefined} valor={usd(calc.repuestosCliente)} tenue={calc.repuestos === 0} />
           </div>
           <div className="mt-4 grid gap-2">
             <Button onClick={() => generar('cliente')} disabled={!!generando}>
@@ -476,7 +488,7 @@ function PestanaPresupuesto({ config, flota, tarifas, irAConfig }) {
           <Fila rotulo={lab.internoItems} valor={f2.format(calc.repuestos)} tenue={calc.repuestos === 0} />
           <div className="mt-2 rounded-md bg-gray-950 px-3 py-2">
             <Fila rotulo="Total interno (costo)" valor={usd(calc.totalInterno)} fuerte />
-            <Fila rotulo={`Total con ${f0.format(calc.g * 100)} % de ganancia`} valor={usd(calc.totalConGanancia)} fuerte />
+            <Fila rotulo={`Total con ${f0.format(calc.g * 100)} % de ganancia`} detalle={calc.sinPase > 0 ? `${usd(calc.sinPase)} van al costo` : undefined} valor={usd(calc.totalCliente)} fuerte />
             <Fila rotulo="Ganancia" detalle={`Margen sobre el precio: ${f1.format(calc.margenSobrePrecio * 100)} %`} valor={usd(calc.ganancia)} />
           </div>
           <p className="mt-2 text-[11px] text-gray-500">
@@ -561,8 +573,8 @@ function PestanaConfig({ estado, flota, onGuardada }) {
 
       <Seccion titulo="Viáticos (de Solicitudes)">
         <p className="mb-3 text-xs text-gray-400">
-          Se calculan con el mismo método que <b className="text-gray-300">Solicitudes</b>: los días del viaje son noches + 1; un viaje de 1 día usa la tarifa "en el día" y uno de N días
-          usa (N − 1) × "con pernocte" + 1 × "día de regreso". La comisión de la tarjeta prepaga ya va incluida. Las tarifas se cambian en Solicitudes → Configuración.
+          Son las tarifas de <b className="text-gray-300">Solicitudes</b> y se cuentan por los días de cada grupo (ingenieros y técnicos). Sin noches de alojamiento, cada día es un viaje
+          "en el día". Con noches, cada una paga "con pernocte" y se suma el "día de regreso". La comisión de la tarjeta prepaga ya va incluida. Las tarifas se cambian en Solicitudes → Configuración.
         </p>
         <div className="grid gap-2 sm:grid-cols-4">
           {[

@@ -81,28 +81,32 @@ export function calcular(d, config, flota = [], tarifas = TARIFAS_DEFECTO) {
   const viaticosTec = aUsd(nTec * viaticoTec.porPersonaArs) * conViaticos
   const viaticos = viaticosIng + viaticosTec
 
-  // Repuestos / actividades: cantidad × costo unitario (una fila suma si tiene cantidad)
+  // Repuestos / actividades: cantidad × costo unitario (una fila suma si tiene cantidad).
+  // Una fila marcada "al costo" no lleva el coeficiente de ganancia: al cliente se le cobra lo que cuesta.
   const filas = (d.repuestos || []).map((r) => {
     const cant = num(r.cant)
     const precio = n0(r.precio)
     const total = cant === null ? null : cant * precio
+    const alCosto = !!r.alCosto
+    const pase = alCosto ? 1 : 1 + g
     return {
       desc: String(r.desc || '').trim(),
       cant,
       precio,
       total,
-      precioCliente: precio * (1 + g),
-      totalCliente: total === null ? null : total * (1 + g),
+      alCosto,
+      precioCliente: precio * pase,
+      totalCliente: total === null ? null : total * pase,
       usada: cant !== null || String(r.desc || '').trim() !== '',
     }
   })
   const repuestos = filas.reduce((s, f) => s + (f.total ?? 0), 0)
+  const sinPase = filas.reduce((s, f) => s + (f.alCosto ? f.total ?? 0 : 0), 0) // parte de los repuestos que va al costo
 
   const subtotalServicio = combustible + peajes + moIng + moTec + alojamiento + viaticos
   const totalInterno = subtotalServicio + repuestos
-  const totalConGanancia = totalInterno * (1 + g)
   const servicioCliente = subtotalServicio * (1 + g)
-  const repuestosCliente = repuestos * (1 + g)
+  const repuestosCliente = filas.reduce((s, f) => s + (f.totalCliente ?? 0), 0)
   const totalCliente = servicioCliente + repuestosCliente
   // IVA: se detalla aparte en el presupuesto del cliente (el total sin IVA es el de la planilla)
   const ivaPct = n0(config.iva)
@@ -135,9 +139,9 @@ export function calcular(d, config, flota = [], tarifas = TARIFAS_DEFECTO) {
     tarifas,
     filas,
     repuestos,
+    sinPase,
     subtotalServicio,
     totalInterno,
-    totalConGanancia,
     servicioCliente,
     repuestosCliente,
     totalCliente,
