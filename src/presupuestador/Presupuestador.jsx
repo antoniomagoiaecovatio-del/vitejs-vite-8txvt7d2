@@ -3,7 +3,7 @@
 // y el precio para el cliente (con la ganancia), y se descargan el PDF del cliente, el PDF interno y el Excel.
 // Pide usuario y contraseña (muestra costos y ganancia). Los presupuestos no se guardan; la configuración sí,
 // compartida por todo el equipo (ver lib/datos.js).
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   RiLogoutBoxRLine, RiFileTextLine, RiSettings3Line, RiFilePdf2Line, RiFileExcel2Line, RiAddLine, RiSaveLine,
   RiRestartLine, RiEyeOffLine, RiUpload2Line,
@@ -13,6 +13,7 @@ import RequiereLogin from '../auth/RequiereLogin'
 import { MODO_DEMO } from '../auth/auth'
 import { Aviso, Button, Campo, Card, Input, Segmentado, Select, Seccion, cx } from '../solicitudes/components/ui'
 import { TabNavigation, TabNavigationLink } from '../solicitudes/tremor/TabNavigation'
+import { inputStyles } from '../solicitudes/tremor/Input'
 import { calcular, num, repartoViatico, textoDias } from './lib/calculo'
 import { CONFIG_INICIAL, FILAS_REPUESTOS, TIPOS_SERVICIO, datosVacios } from './lib/config'
 import { cargarFlota } from './lib/flota'
@@ -115,6 +116,30 @@ function gruposViatico(d, calc) {
     { nombre: 'Ingenieros', corto: 'ing.', personas: num(d.ingenieros) ?? 0, v: calc.viaticoIng },
     { nombre: 'Técnicos', corto: 'téc.', personas: num(d.tecnicos) ?? 0, v: calc.viaticoTec },
   ].filter((g) => g.personas > 0)
+}
+
+/** Campo de texto que acepta renglones y se alarga hacia abajo según lo escrito */
+function TextoLargo({ value, className, ...props }) {
+  const ref = useRef(null)
+  const ajustar = useCallback(() => {
+    const el = ref.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`
+  }, [])
+  useLayoutEffect(ajustar, [value, ajustar])
+  // Si cambia el ancho (ventana, celular), cambian los renglones
+  useEffect(() => {
+    let ancho = 0
+    const observador = new ResizeObserver(([e]) => {
+      if (e.contentRect.width === ancho) return
+      ancho = e.contentRect.width
+      ajustar()
+    })
+    observador.observe(ref.current)
+    return () => observador.disconnect()
+  }, [ajustar])
+  return <textarea ref={ref} rows={1} value={value} className={cx(inputStyles(), 'resize-none overflow-hidden', className)} {...props} />
 }
 
 function Numero({ value, onChange, ...props }) {
@@ -266,7 +291,7 @@ function PestanaPresupuesto({ config, flota, tarifas, irAConfig }) {
               <Segmentado opciones={TIPOS_SERVICIO.map((t) => [t, t])} valor={d.tipo} onCambio={(t) => set('tipo', t)} />
             </Grupo>
             <Campo label="Descripción del servicio" className="sm:col-span-2">
-              <Input value={d.descripcion} onChange={(e) => set('descripcion', e.target.value)} placeholder="Detalle breve del servicio a realizar" />
+              <TextoLargo value={d.descripcion} onChange={(e) => set('descripcion', e.target.value)} placeholder="Detalle breve del servicio a realizar" />
             </Campo>
           </div>
         </Seccion>
