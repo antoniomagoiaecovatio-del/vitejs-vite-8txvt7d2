@@ -19,6 +19,33 @@ function fechaExcel(iso) {
   return y ? new Date(Date.UTC(y, m - 1, d)) : new Date()
 }
 
+// La descripción puede ser larga o tener renglones: la celda se une hasta el borde derecho de la tabla, ajusta el
+// texto y la fila toma el alto necesario (Excel no lo calcula solo en celdas unidas).
+function acomodarDescripcion(wb, texto) {
+  for (const [hoja, fila, hasta] of [['Ingreso de Datos', 8, 'D'], ['Presupuesto Interno', 7, 'E'], ['Presupuesto Cliente', 10, 'E']]) {
+    const ws = wb.getWorksheet(hoja)
+    const celda = ws.getCell(`C${fila}`)
+    const estilo = structuredClone(celda.style)
+    // En "Ingreso de Datos" la columna D traía una ayuda ("← Detalle breve…"): se saca para usar ese espacio
+    for (let c = 'D'.charCodeAt(0); c <= hasta.charCodeAt(0); c++) ws.getCell(`${String.fromCharCode(c)}${fila}`).value = null
+    ws.mergeCells(`C${fila}:${hasta}${fila}`)
+
+    let ancho = 0
+    for (let c = 'C'.charCodeAt(0); c <= hasta.charCodeAt(0); c++) ancho += ws.getColumn(String.fromCharCode(c)).width || 9
+    const letra = estilo.font?.size || 11
+    const porRenglon = Math.max(10, Math.floor((ancho * 11) / letra))
+    const renglones = String(texto || '').split('\n').reduce((s, p) => s + Math.max(1, Math.ceil(p.length / porRenglon)), 0)
+    const alto = Math.min(409, Math.ceil(renglones * letra * 1.4) + 6)
+
+    const vertical = renglones > 1 ? 'top' : 'middle'
+    celda.style = { ...estilo, alignment: { ...estilo.alignment, horizontal: 'left', vertical, wrapText: true } }
+    const rotulo = ws.getCell(`B${fila}`)
+    rotulo.style = { ...structuredClone(rotulo.style), alignment: { ...rotulo.alignment, vertical } }
+    const row = ws.getRow(fila)
+    row.height = Math.max(row.height || 15, alto)
+  }
+}
+
 export async function generarExcel(plantilla, { d, config, flota, tarifas, validezTexto, notas }) {
   const calcManual = d.viaticoModo === 'manual' ? diarioManualARS({ moneda: d.viaticoMoneda, monto: d.viaticoMonto, tipoCambio: config.tipoCambio }) : null
   const { default: ExcelJS } = await import('exceljs')
@@ -121,6 +148,7 @@ export async function generarExcel(plantilla, { d, config, flota, tarifas, valid
   ws.getCell('C6').value = fechaExcel(d.fecha)
   ws.getCell('C7').value = d.obra || null
   ws.getCell('C8').value = d.descripcion || null
+  acomodarDescripcion(wb, d.descripcion)
   ws.getCell('C9').value = d.tipo
   ws.getCell('C11').value = flota.some((v) => v.nombre === d.vehiculo) ? d.vehiculo : null
   ws.getCell('C12').value = num(d.km) ?? 0

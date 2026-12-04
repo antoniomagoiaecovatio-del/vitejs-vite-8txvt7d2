@@ -256,7 +256,8 @@ function PestanaPresupuesto({ config, flota, tarifas, irAConfig }) {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_390px]">
       {/* ─────────── formulario ─────────── */}
-      <div className="grid min-w-0 gap-4">
+      {/* La columna no puede crecer por el ancho mínimo de la tabla de repuestos (en celular se desplaza sola) */}
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
         <div className="flex flex-wrap items-center gap-3">
           <input ref={archivoRef} type="file" accept="application/pdf,.pdf" className="hidden" onChange={cargarPdf} />
           <Button variante="secundario" onClick={() => archivoRef.current?.click()}>

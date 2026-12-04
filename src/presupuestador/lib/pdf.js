@@ -147,6 +147,16 @@ function pie(u, texto) {
   }
 }
 
+// Último punto utilizable antes del pie de página
+const FONDO = H - 18
+
+// Si un bloque de ese alto no entra en lo que queda de la hoja, pasa a una nueva. Devuelve dónde seguir.
+function lugar(u, y, alto = 0) {
+  if (y + alto <= FONDO) return y
+  u.doc.addPage()
+  return 20
+}
+
 // Datos de cabecera: Cliente / Fecha / Obra / Descripción
 function bloqueDatos(u, y, d, extra = []) {
   const { T, envolver } = u
@@ -158,10 +168,14 @@ function bloqueDatos(u, y, d, extra = []) {
     ...extra,
   ]
   filas.forEach(([k, v]) => {
-    T(k, ML + 26, y, 9.5, 'n', GRISCLARO, 'right')
-    const ls = envolver(v, CW - 32, 10)
-    ls.forEach((l, i) => T(l, ML + 30, y + i * 4.8, 10, 'b', TEXTO))
-    y += Math.max(1, ls.length) * 4.8 + 2.4
+    // Renglón por renglón: una descripción larga puede seguir en la hoja siguiente
+    envolver(v, CW - 32, 10).forEach((l, i) => {
+      y = lugar(u, y)
+      if (i === 0) T(k, ML + 26, y, 9.5, 'n', GRISCLARO, 'right')
+      T(l, ML + 30, y, 10, 'b', TEXTO)
+      y += 4.8
+    })
+    y += 2.4
   })
   return y
 }
@@ -175,6 +189,8 @@ function construirCliente({ JsPDF, fuentes, logo, d, calc }) {
   encabezado(u, logo, lab.titulo, 'Instalaciones Fotovoltaicas')
 
   let y = bloqueDatos(u, 56, d) + 2
+  // La tabla de conceptos y los totales van juntos en la misma hoja
+  y = lugar(u, y, 8 + 9 + 2 * 12 + 6 + 17 + (calc.ivaPct > 0 ? 20 : 0))
   linea(ML, y, W - ML, y, BORDE, 0.3)
   y += 8
 
@@ -231,21 +247,28 @@ function construirCliente({ JsPDF, fuentes, logo, d, calc }) {
   // Detalle de repuestos / actividades
   const usadas = calc.filas.filter((f) => f.usada && f.total !== null)
   if (usadas.length) {
-    rect(ML, y, CW, 8, PANEL2)
-    T(lab.detalle, ML + 4, y + 5.6, 9, 'b', BLANCO)
-    y += 8
     const xCant = ML + 108, xPu = ML + 140, xTot = W - ML - 3
-    T('Descripción', ML + 4, y + 5.6, 8, 'b', GRISCLARO)
-    T('Cant.', xCant, y + 5.6, 8, 'b', GRISCLARO, 'right')
-    T('Precio unit.', xPu, y + 5.6, 8, 'b', GRISCLARO, 'right')
-    T('Total', xTot, y + 5.6, 8, 'b', GRISCLARO, 'right')
-    y += 8
+    const titulos = () => {
+      rect(ML, y, CW, 8, PANEL2)
+      T(lab.detalle, ML + 4, y + 5.6, 9, 'b', BLANCO)
+      y += 8
+      T('Descripción', ML + 4, y + 5.6, 8, 'b', GRISCLARO)
+      T('Cant.', xCant, y + 5.6, 8, 'b', GRISCLARO, 'right')
+      T('Precio unit.', xPu, y + 5.6, 8, 'b', GRISCLARO, 'right')
+      T('Total', xTot, y + 5.6, 8, 'b', GRISCLARO, 'right')
+      y += 8
+    }
+    const altoDe = (f) => Math.max(8, envolver(f.desc || '—', 98, 9).length * 4.2 + 3.6)
+    // El título nunca queda solo al pie: va con al menos las dos primeras filas
+    y = lugar(u, y, 16 + usadas.slice(0, 2).reduce((s, f) => s + altoDe(f), 0))
+    titulos()
     usadas.forEach((f, i) => {
       const ls = envolver(f.desc || '—', 98, 9)
-      const h = Math.max(8, ls.length * 4.2 + 3.6)
-      if (y + h > H - 50) {
+      const h = altoDe(f)
+      if (y + h > FONDO) {
         doc.addPage()
         y = 20
+        titulos()
       }
       if (i % 2 === 0) rect(ML, y, CW, h, FILA)
       ls.forEach((l, k) => T(l, ML + 4, y + 5.2 + k * 4.2, 9, 'n', TEXTO))
@@ -263,10 +286,7 @@ function construirCliente({ JsPDF, fuentes, logo, d, calc }) {
   const notas = [...(d.notas || [])].map((s) => String(s).trim()).filter(Boolean)
   if (validez) notas.splice(Math.min(1, notas.length), 0, `Presupuesto válido por ${validez} días a partir de la fecha de emisión.`)
   if (notas.length) {
-    if (y > H - 55) {
-      doc.addPage()
-      y = 20
-    }
+    y = lugar(u, y, 5 + notas.reduce((s, n) => s + envolver(n, CW - 6, 8.6).length * 4 + 1.6, 0))
     T('CONDICIONES Y NOTAS', ML, y, 8, 'b', GRISCLARO)
     y += 5
     notas.forEach((n) => {
@@ -306,6 +326,8 @@ function construirInterno({ JsPDF, fuentes, logo, d, calc, config }) {
   T('USO INTERNO — contiene costos y ganancia. No enviar al cliente.', ML + 4, 52.2, 8.6, 'b', [140, 90, 0])
 
   let y = bloqueDatos(u, 64, d, [['Tipo de cambio:', `ARS ${f0.format(calc.tc)} por USD`]]) + 1
+  // La tabla de conceptos va entera en una hoja
+  y = lugar(u, y, 105)
   linea(ML, y, W - ML, y, BORDE, 0.3)
   y += 6
 
@@ -343,8 +365,8 @@ function construirInterno({ JsPDF, fuentes, logo, d, calc, config }) {
   filas.forEach((f, i) => fila(...f, i))
   fila(lab.internoItems, calc.filas.some((f) => f.total !== null) ? 'Detalle abajo' : 'Sin ítems', '', calc.repuestos, filas.length)
 
-  // Totales
-  y += 5
+  // Totales (los tres juntos, con la línea de ganancia)
+  y = lugar(u, y + 5, 50)
   const total = (rot, valor, { fondo = FILA, color = TEXTO, size = 10.5, h = 10 } = {}) => {
     rect(ML, y, CW, h, fondo, 1.2)
     T(rot, ML + 5, y + h / 2 + 1.6, size, 'b', color)
@@ -360,20 +382,15 @@ function construirInterno({ JsPDF, fuentes, logo, d, calc, config }) {
   // Detalle de repuestos a costo
   const usadas = calc.filas.filter((f) => f.usada && f.total !== null)
   if (usadas.length) {
-    if (y > H - 45) {
-      doc.addPage()
-      y = 20
-    }
+    const altoDe = (f) => Math.max(8, envolver(f.desc || '—', 98, 9).length * 4.2 + 3.6)
+    y = lugar(u, y, 8 + usadas.slice(0, 2).reduce((s, f) => s + altoDe(f), 0))
     rect(ML, y, CW, 8, PANEL2)
     T(`${lab.detalle} (a costo)`, ML + 4, y + 5.6, 9, 'b', BLANCO)
     y += 8
     usadas.forEach((f, i) => {
       const ls = envolver(f.desc || '—', 98, 9)
-      const h = Math.max(8, ls.length * 4.2 + 3.6)
-      if (y + h > H - 20) {
-        doc.addPage()
-        y = 20
-      }
+      const h = altoDe(f)
+      y = lugar(u, y, h)
       if (i % 2 === 0) rect(ML, y, CW, h, FILA)
       ls.forEach((l, k) => T(l, ML + 4, y + 5.2 + k * 4.2, 9, 'n', TEXTO))
       T(`${String(f.cant).replace('.', ',')} × ${f2.format(f.precio)}`, ML + 140, y + 5.2, 9, 'n', GRIS, 'right')
