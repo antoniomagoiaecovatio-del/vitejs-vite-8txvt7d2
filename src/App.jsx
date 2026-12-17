@@ -1465,6 +1465,17 @@ const getEtapaAvance = (etapas_lista, letraKey) => {
   return Number.isNaN(n) ? null : n;
 };
 
+// ¿El proyecto tiene todo terminado y solo le falta el Trámite UG?
+// Las demás etapas tienen que estar al 100 % (o no aplicar); el Trámite UG, pendiente (menos de 100 % o sin cargar).
+const faltaSoloTramiteUG = (p) => {
+  const ug = getEtapaAvance(p.etapas_lista, 'ug');
+  if (ug === 'NA' || (typeof ug === 'number' && ug >= 100)) return false;
+  return ETAPAS_COLS.filter((c) => c.key !== 'ug').every((c) => {
+    const v = getEtapaAvance(p.etapas_lista, c.key);
+    return v === 'NA' || (typeof v === 'number' && v >= 100);
+  });
+};
+
 // Colores sólidos (no tintes al 10%) para que cada etapa se distinga de
 // un vistazo, tipo "barra de datos" de Sheets/Excel: el color llena la
 // celda en proporción al avance.
@@ -3925,6 +3936,8 @@ const [anioTablaPersonalSeleccionado, setAnioTablaPersonalSeleccionado] =
     setFiltrosEstadoTablaProyecto,
   ] = useState([]);
 
+// Muestra solo los proyectos terminados a los que únicamente les falta el Trámite UG
+  const [soloFaltaUG, setSoloFaltaUG] = useState(false);
 const [busquedaProyecto, setBusquedaProyecto] = useState('');
   const [filtroResponsable, setFiltroResponsable] = useState('');
   // Ventana con el proceso de una etapa de obra: { key, label, proyecto?, avance? }
@@ -5255,7 +5268,14 @@ const [busquedaProyecto, setBusquedaProyecto] = useState('');
   
   // Filtro inverso: los estados marcados son los que se OCULTAN, no los
   // que se muestran. Con nada marcado se ve todo.
+  // Con "Solo falta Trámite UG" activo se muestran esos proyectos aunque su estado esté oculto
+  // (los finalizados suelen estarlo).
+  const cantFaltaSoloUG = useMemo(
+    () => proyectosEstadoFiltrados.filter(faltaSoloTramiteUG).length,
+    [proyectosEstadoFiltrados]
+  );
   const proyectosEstadoTablaFiltrados = useMemo(() => {
+    if (soloFaltaUG) return proyectosEstadoFiltrados.filter(faltaSoloTramiteUG);
     if (filtrosEstadoTablaProyecto.length === 0) {
       return proyectosEstadoFiltrados;
     }
@@ -5266,6 +5286,7 @@ const [busquedaProyecto, setBusquedaProyecto] = useState('');
   }, [
     proyectosEstadoFiltrados,
     filtrosEstadoTablaProyecto,
+    soloFaltaUG,
   ]);
   
   // Orden de la tabla: lo que pide atención va arriba. Primero los proyectos que todavía no
@@ -9078,6 +9099,34 @@ const dataAnio =
                   flexWrap: 'wrap',
                 }}
               >
+              {/* Interruptor: solo proyectos terminados a los que únicamente les falta el Trámite UG */}
+              {(cantFaltaSoloUG > 0 || soloFaltaUG) && (
+                <button
+                  type="button"
+                  onClick={() => setSoloFaltaUG((v) => !v)}
+                  title="Proyectos con todo terminado, a los que solo les falta completar el Trámite UG"
+                  style={{
+                    ...S.input,
+                    height: 32,
+                    boxSizing: 'border-box',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    cursor: 'pointer',
+                    fontSize: 12,
+                    fontWeight: 700,
+                    whiteSpace: 'nowrap',
+                    color: soloFaltaUG ? '#d8c4ff' : '#b9c7c9',
+                    background: soloFaltaUG ? '#2a2140' : undefined,
+                    borderColor: soloFaltaUG ? '#b794f6' : undefined,
+                  }}
+                >
+                  {soloFaltaUG
+                    ? 'Mostrando: solo falta Trámite UG ✕'
+                    : `Solo falta Trámite UG (${cantFaltaSoloUG})`}
+                </button>
+              )}
+
               {/* Interruptor: oculta / muestra los proyectos finalizados */}
               {(() => {
                 const finalizados = estadosTablaProyecto.filter(
@@ -9865,7 +9914,9 @@ const dataAnio =
                             color: '#55787f',
                           }}
                         >
-                          {proyectosEstadoFiltrados.length > 0
+                          {soloFaltaUG
+                            ? 'Ningún proyecto tiene todo terminado con el Trámite UG pendiente.'
+                            : proyectosEstadoFiltrados.length > 0
                             ? 'No hay proyectos en ejecución. Tocá "Mostrar finalizados" para ver los terminados.'
                             : 'Sin proyectos para mostrar'}
                         </td>
