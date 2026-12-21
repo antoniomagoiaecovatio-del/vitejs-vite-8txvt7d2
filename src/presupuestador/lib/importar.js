@@ -3,7 +3,7 @@
 //  - Los PDF anteriores se leen texto por texto, según el diseño de construirInterno (pdf.js). Esos no incluyen
 //    las notas ni la validez (quedan las de siempre).
 // Solo hace falta entender PDF generados por esta herramienta (jsPDF), así que no usa librerías.
-import { datosVacios, FILAS_REPUESTOS, TIPOS_SERVICIO } from './config'
+import { datosVacios, FILAS_REPUESTOS, TIPOS_SERVICIO, trasladosDe } from './config'
 
 const MARCA = 'SOLTRACK1:'
 
@@ -24,12 +24,14 @@ function sanear(origen) {
   const d = datosVacios('')
   for (const k of Object.keys(d)) {
     const v = origen?.[k]
+    if (k === 'traslados') continue // más abajo (también se leen los PDF de un solo vehículo)
     if (v === undefined) continue
     if (k === 'viaticos') d[k] = !!v
     else if (k === 'notas') d[k] = Array.isArray(v) ? v.map(texto) : d[k]
     else if (k === 'repuestos') d[k] = completarFilas((Array.isArray(v) ? v : []).map((r) => ({ desc: texto(r?.desc), cant: texto(r?.cant), precio: texto(r?.precio), alCosto: !!r?.alCosto })))
     else d[k] = texto(v)
   }
+  d.traslados = trasladosDe(origen)
   if (!TIPOS_SERVICIO.includes(d.tipo)) d.tipo = TIPOS_SERVICIO[0]
   return d
 }
@@ -174,9 +176,12 @@ function interpretar(textos) {
   }
 
   const comb = fila('Combustible')
-  d.vehiculo = comb.det && comb.det !== '—' ? comb.det.split(' | ')[0].trim() : ''
-  d.km = oVacio(/^([\d.,]+) km$/.exec(comb.cant)?.[1])
-  d.peajes = oVacio(fila('Peajes').cant)
+  // Los PDF sin los datos adentro son de un solo vehículo
+  d.traslados = [{
+    vehiculo: comb.det && comb.det !== '—' ? comb.det.split(' | ')[0].trim() : '',
+    km: oVacio(/^([\d.,]+) km$/.exec(comb.cant)?.[1]),
+    peajes: oVacio(fila('Peajes').cant),
+  }]
   for (const [nombre, personas, dias] of [['Mano de obra – Ingenieros', 'ingenieros', 'diasIngenieros'], ['Mano de obra – Técnicos', 'tecnicos', 'diasTecnicos']]) {
     const m = /· ([\d.]+) (?:ingenieros?|técnicos?) × ([\d.,]+) días/.exec(fila(nombre).det)
     d[personas] = oVacio(m?.[1])

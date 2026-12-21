@@ -36,14 +36,33 @@ export function calcular(d, config, flota = [], tarifas = TARIFAS_DEFECTO) {
   const g = n0(config.ganancia) / 100
   const aUsd = (ars) => (tc > 0 ? ars / tc : 0)
 
-  const veh = flota.find((v) => v.nombre === d.vehiculo)
-  const consumo = veh ? n0(veh.consumo) : 0
-  const precioLitro = veh ? n0(veh.precioLitro) : 0
-  const km = n0(d.km)
-  const litros = (km * consumo) / 100
-  const combustible = aUsd(litros * precioLitro)
-
-  const peajes = aUsd(n0(d.peajes) * n0(config.peaje))
+  // Traslados: cada vehículo con sus km y sus peajes. Todo se suma.
+  const traslados = (d.traslados?.length ? d.traslados : [{}]).map((t) => {
+    const veh = flota.find((v) => v.nombre === t.vehiculo)
+    const consumo = veh ? n0(veh.consumo) : 0
+    const precioLitro = veh ? n0(veh.precioLitro) : 0
+    const km = n0(t.km)
+    const litros = (km * consumo) / 100
+    const cantPeajes = n0(t.peajes)
+    return {
+      nombre: String(t.vehiculo || ''),
+      veh,
+      consumo,
+      precioLitro,
+      km,
+      litros,
+      combustible: aUsd(litros * precioLitro),
+      cantPeajes,
+      peajes: aUsd(cantPeajes * n0(config.peaje)),
+      usado: !!(t.vehiculo || km || cantPeajes),
+    }
+  })
+  const suma = (campo) => traslados.reduce((s, t) => s + t[campo], 0)
+  const km = suma('km')
+  const litros = suma('litros')
+  const combustible = suma('combustible')
+  const cantPeajes = suma('cantPeajes')
+  const peajes = suma('peajes')
 
   const nIng = n0(d.ingenieros)
   const dIng = n0(d.diasIngenieros)
@@ -116,11 +135,11 @@ export function calcular(d, config, flota = [], tarifas = TARIFAS_DEFECTO) {
   return {
     tc,
     g,
-    veh,
-    consumo,
-    precioLitro,
+    traslados,
+    km,
     litros,
     combustible,
+    cantPeajes,
     peajes,
     moIng,
     moTec,

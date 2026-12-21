@@ -326,8 +326,12 @@ function construirInterno({ JsPDF, fuentes, logo, d, calc, config }) {
   T('USO INTERNO — contiene costos y ganancia. No enviar al cliente.', ML + 4, 52.2, 8.6, 'b', [140, 90, 0])
 
   let y = bloqueDatos(u, 64, d, [['Tipo de cambio:', `ARS ${f0.format(calc.tc)} por USD`]]) + 1
+  // Un renglón de combustible por vehículo (con un solo vehículo, igual que siempre)
+  let tr = calc.traslados.filter((t) => t.usado)
+  if (!tr.length) tr = [calc.traslados[0]]
+  const varios = tr.length > 1
   // La tabla de conceptos va entera en una hoja
-  y = lugar(u, y, 105)
+  y = lugar(u, y, 105 + (tr.length - 1) * 11)
   linea(ML, y, W - ML, y, BORDE, 0.3)
   y += 6
 
@@ -342,8 +346,13 @@ function construirInterno({ JsPDF, fuentes, logo, d, calc, config }) {
   const ars = (v) => f0.format(v)
   const p = config
   const filas = [
-    ['Combustible', calc.veh ? `${calc.veh.nombre} | ${f2.format(calc.veh.consumo)} L/100 km | ${ars(calc.precioLitro)} ARS/L` : '—', calc.litros > 0 || calc.combustible > 0 ? `${f2.format(n0(d.km))} km` : '', calc.combustible],
-    ['Peajes', `Valor unitario: ${ars(n0(p.peaje))} ARS`, String(d.peajes || 0), calc.peajes],
+    ...tr.map((t) => [
+      varios ? `Combustible – ${t.nombre || 'sin vehículo'}` : 'Combustible',
+      t.veh ? `${t.veh.nombre} | ${f2.format(t.consumo)} L/100 km | ${ars(t.precioLitro)} ARS/L` : '—',
+      t.litros > 0 || t.combustible > 0 ? `${f2.format(t.km)} km` : '',
+      t.combustible,
+    ]),
+    ['Peajes', `Valor unitario: ${ars(n0(p.peaje))} ARS${varios ? ` · ${tr.map((t) => t.cantPeajes).join(' + ')} (por vehículo)` : ''}`, f0.format(calc.cantPeajes), calc.peajes],
     ['Mano de obra – Ingenieros', `USD ${f2.format(n0(p.moIngenieroUsd))}/día · ${personasPor(d.ingenieros, 'ingeniero', 'ingenieros')} × ${f2.format(n0(d.diasIngenieros)).replace(',00', '')} días`, `${f2.format(calc.jornadasIng)} jornadas`, calc.moIng],
     ['Mano de obra – Técnicos', `USD ${f2.format(n0(p.moTecnicoUsd))}/día · ${personasPor(d.tecnicos, 'técnico', 'técnicos')} × ${f2.format(n0(d.diasTecnicos)).replace(',00', '')} días`, `${f2.format(calc.jornadasTec)} jornadas`, calc.moTec],
     ['Alojamiento', `Valor noche/persona: ${ars(n0(p.alojamientoNoche))} ARS · ${f0.format(n0(d.noches))} ${n0(d.noches) === 1 ? 'noche' : 'noches'} × ${f0.format(n0(d.ingenieros) + n0(d.tecnicos))} pers.`, `${f2.format(calc.personasNoche)} noches-persona`, calc.alojamiento],
@@ -352,11 +361,12 @@ function construirInterno({ JsPDF, fuentes, logo, d, calc, config }) {
   ]
   const fila = (a, b, c, v, i, fuerte = false) => {
     const det = envolver(b, 62, 8.4)
-    const h = Math.max(9, det.length * 4 + 4)
+    const nom = envolver(a, 44, 9.2, fuerte ? 'b' : 'n')
+    const h = Math.max(9, det.length * 4 + 4, nom.length * 4.4 + 4)
     if (i % 2 === 0) rect(ML, y, CW, h, FILA)
     linea(ML, y + h, W - ML, y + h, BORDE, 0.15)
     const cy = y + h / 2 + 1.4
-    T(a, xCon + 3, cy, 9.2, fuerte ? 'b' : 'n', TEXTO)
+    nom.forEach((l, k) => T(l, xCon + 3, cy - ((nom.length - 1) * 4.4) / 2 + k * 4.4, 9.2, fuerte ? 'b' : 'n', TEXTO))
     det.forEach((l, k) => T(l, xDet, cy - ((det.length - 1) * 4) / 2 + k * 4, 8.4, 'n', GRIS))
     if (c) T(c, xCant, cy, 8.4, 'n', GRIS, 'right')
     T(f2.format(v), xTot, cy, 9.4, 'b', v === 0 ? GRISCLARO : TEXTO, 'right')

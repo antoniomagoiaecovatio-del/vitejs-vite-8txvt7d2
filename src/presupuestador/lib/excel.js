@@ -3,6 +3,7 @@
 //
 // Cambios respecto de la planilla original:
 //  - La fecha es un valor fijo (la original usa HOY() y cambia cada vez que se abre).
+//  - Los vehículos del traslado (hasta 6, cada uno con sus km y peajes) se cargan en una hoja nueva "Traslados".
 //  - Los vehículos, consumos y precios de combustible salen de Solicitudes (igual que en la herramienta): van en una
 //    hoja nueva "Vehículos" y las fórmulas del combustible la usan, así que no hay límite de vehículos.
 //  - Los viáticos usan las tarifas de Solicitudes (por los días de cada grupo, nunca menos que noches + 1; en el día /
@@ -13,6 +14,7 @@
 //  - La hoja "Repuestos - Servicios" suma la columna "Al costo" (Sí / No): esas filas pasan al cliente sin el
 //    coeficiente de ganancia.
 import { num } from './calculo'
+import { MAX_TRASLADOS } from './config'
 import { diarioManualARS } from '../../solicitudes/lib/viaticos'
 import { slug, descargarArchivo } from './formato'
 
@@ -70,6 +72,55 @@ function marcarAlCosto(wb, repuestos) {
   const sinPase = `SUMIF('Repuestos - Servicios'!F6:F25,"Sí",'Repuestos - Servicios'!E6:E25)`
   pc.getCell('E15').value = { formula: `IFERROR('Repuestos - Servicios'!E27*(1+Configuración!C6)-${sinPase}*Configuración!C6,0)` }
   pi.getCell('E21').value = { formula: `IFERROR(E20*(1+Configuración!C6)-${sinPase}*Configuración!C6,0)` }
+}
+
+// Hoja "Traslados": un renglón por vehículo (hasta MAX_TRASLADOS) con sus km y peajes; el presupuesto interno suma todo.
+function hojaTraslados(wb, traslados, flota, ultima) {
+  const ws = wb.addWorksheet('Traslados')
+  const ing = wb.getWorksheet('Ingreso de Datos')
+  const rp = wb.getWorksheet('Repuestos - Servicios')
+  const entrada = structuredClone(ing.getCell('C12').style)
+  const encabezado = structuredClone(rp.getCell('E5').style)
+  const calculada = structuredClone(rp.getCell('E6').style)
+  ws.columns = [{ width: 3 }, { width: 30 }, { width: 18 }, { width: 16 }, { width: 12 }, { width: 15 }, { width: 19 }, { width: 15 }]
+  ws.getCell('B2').value = 'TRASLADO Y LOGÍSTICA – VEHÍCULOS'
+  ws.getCell('B2').font = { bold: true, size: 13, color: { argb: 'FF1D3C44' } }
+  ws.getCell('B3').value = `Completá solo las celdas amarillas, desde la primera fila (hasta ${MAX_TRASLADOS} vehículos). Los totales van a «Presupuesto Interno».`
+  ws.getCell('B3').font = { italic: true, color: { argb: 'FF5C6F72' } }
+  ;['Vehículo', 'Km (ida y vuelta)', 'Peajes (cantidad)', 'L/100 km', 'Precio (ARS/L)', 'Combustible (USD)', 'Peajes (USD)'].forEach((t, i) => {
+    const c = ws.getCell(5, 2 + i)
+    c.value = t
+    c.style = structuredClone(encabezado)
+  })
+  const veh = (r) => `MATCH($B${r},'Vehículos'!$A$2:$A$${ultima},0)`
+  for (let i = 0; i < MAX_TRASLADOS; i++) {
+    const r = 6 + i
+    const t = traslados[i]
+    ws.getCell(`B${r}`).value = t && flota.some((v) => v.nombre === t.vehiculo) ? t.vehiculo : null
+    ws.getCell(`C${r}`).value = t ? num(t.km) : null
+    ws.getCell(`D${r}`).value = t ? num(t.peajes) : null
+    for (const col of ['B', 'C', 'D']) ws.getCell(`${col}${r}`).style = { ...structuredClone(entrada), numFmt: 'General' }
+    ws.getCell(`B${r}`).dataValidation = { type: 'list', allowBlank: true, formulae: [`'Vehículos'!$A$2:$A$${ultima}`] }
+    const formulas = {
+      E: [`IFERROR(INDEX('Vehículos'!$B$2:$B$${ultima},${veh(r)}),0)`, '0.00'],
+      F: [`IFERROR(INDEX('Vehículos'!$D$2:$D$${ultima},${veh(r)}),0)`, '#,##0'],
+      G: [`IFERROR(C${r}*(E${r}/100)*F${r}/Configuración!$C$5,0)`, '#,##0.00'],
+      H: [`IFERROR(D${r}*Configuración!$C$14/Configuración!$C$5,0)`, '#,##0.00'],
+    }
+    for (const [col, [formula, numFmt]] of Object.entries(formulas)) {
+      ws.getCell(`${col}${r}`).value = { formula }
+      ws.getCell(`${col}${r}`).style = { ...structuredClone(calculada), numFmt }
+    }
+  }
+  ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
+  const f = 6 + MAX_TRASLADOS
+  ws.getCell(`B${f}`).value = 'TOTAL'
+  for (const [col, numFmt] of [['C', 'General'], ['D', 'General'], ['G', '#,##0.00'], ['H', '#,##0.00']]) {
+    ws.getCell(`${col}${f}`).value = { formula: `SUM(${col}6:${col}${f - 1})` }
+    ws.getCell(`${col}${f}`).numFmt = numFmt
+  }
+  for (const col of ['B', 'C', 'D', 'G', 'H']) ws.getCell(`${col}${f}`).font = { bold: true }
+  return f
 }
 
 export async function generarExcel(plantilla, { d, config, flota, tarifas, validezTexto, notas }) {
@@ -135,21 +186,19 @@ export async function generarExcel(plantilla, { d, config, flota, tarifas, valid
   for (let r = 22; r <= 26; r++) for (const c of ['B', 'C', 'D']) cf.getCell(`${c}${r}`).value = null
   cf.getCell('B22').value = 'Ver hoja «Vehículos»'
 
-  // ── Fórmulas del combustible: ahora leen la hoja Vehículos
-  const veh = "MATCH('Ingreso de Datos'!C11,'Vehículos'!A2:A" + ultima + ',0)'
-  const consumoF = `IFERROR(INDEX('Vehículos'!B2:B${ultima},${veh}),0)`
-  const precioF = `IFERROR(INDEX('Vehículos'!D2:D${ultima},${veh}),0)`
+  // ── Combustible y peajes: se suman los vehículos de la hoja Traslados
   const pi = wb.getWorksheet('Presupuesto Interno')
+  const fTotal = hojaTraslados(wb, d.traslados || [], flota, ultima)
   const c10 = pi.getCell('C10')
   const e10 = pi.getCell('E10')
+  const e11 = pi.getCell('E11')
+  const rango = `Traslados!$B$6:$B$${fTotal - 1}`
   c10.value = {
     ...(typeof c10.value === 'object' ? c10.value : {}),
-    formula: `IFERROR("Vehículo: "&'Ingreso de Datos'!C11&" | "&TEXT(${consumoF},"0.00")&" L/100km | "&TEXT(${precioF},"#,##0")&" ARS/L","—")`,
+    formula: `IF(COUNTA(${rango})>1,COUNTA(${rango})&" vehículos · detalle en la hoja «Traslados»",IFERROR("Vehículo: "&Traslados!B6&" | "&TEXT(Traslados!E6,"0.00")&" L/100km | "&TEXT(Traslados!F6,"#,##0")&" ARS/L","—"))`,
   }
-  e10.value = {
-    ...(typeof e10.value === 'object' ? e10.value : {}),
-    formula: `IFERROR('Ingreso de Datos'!C12*(${consumoF}/100)*${precioF}/Configuración!C5,0)`,
-  }
+  e10.value = { ...(typeof e10.value === 'object' ? e10.value : {}), formula: `Traslados!G${fTotal}` }
+  e11.value = { ...(typeof e11.value === 'object' ? e11.value : {}), formula: `Traslados!H${fTotal}` }
 
   // Viáticos (igual que calculo.js): cada grupo cobra por sus días, nunca menos que noches + 1. Sin noches, todos son
   // viajes en el día; con noches: noches × pernocte + regreso + los días restantes en el día (con comisión, en pesos enteros)
@@ -176,21 +225,23 @@ export async function generarExcel(plantilla, { d, config, flota, tarifas, valid
   ws.getCell('C8').value = d.descripcion || null
   acomodarDescripcion(wb, d.descripcion)
   ws.getCell('C9').value = d.tipo
-  ws.getCell('C11').value = flota.some((v) => v.nombre === d.vehiculo) ? d.vehiculo : null
-  ws.getCell('C12').value = num(d.km) ?? 0
-  ws.getCell('C13').value = num(d.peajes) ?? 0
+  // El traslado se carga en la hoja Traslados (varios vehículos); acá quedan los totales
+  ws.getCell('C11').value = 'Ver hoja «Traslados»'
+  ws.getCell('C12').value = { formula: `SUM(Traslados!C6:C${5 + MAX_TRASLADOS})` }
+  ws.getCell('C13').value = { formula: `SUM(Traslados!D6:D${5 + MAX_TRASLADOS})` }
+  ws.getCell('D11').value = '  ← Vehículos, km y peajes: hoja «Traslados»'
+  ws.getCell('D11').style = structuredClone(ws.getCell('D12').style)
+  ws.getCell('D12').value = '  ← total de todos los vehículos'
+  ws.getCell('D13').value = '  ← total de todos los vehículos'
+  ws.getCell('D13').style = structuredClone(ws.getCell('D12').style)
   ws.getCell('C16').value = num(d.ingenieros) ?? 0
   ws.getCell('C17').value = num(d.diasIngenieros) ?? 0
   ws.getCell('C18').value = num(d.tecnicos) ?? 0
   ws.getCell('C19').value = num(d.diasTecnicos) ?? 0
   ws.getCell('C22').value = num(d.noches) ?? 0
   ws.getCell('C23').value = d.viaticos ? 'Sí' : 'No'
-  // La lista desplegable de vehículos lee la hoja Vehículos
-  ws.getCell('C11').dataValidation = {
-    type: 'list',
-    allowBlank: true,
-    formulae: [`'Vehículos'!$A$2:$A$${ultima}`],
-  }
+  // La lista desplegable de vehículos pasa a la hoja Traslados
+  ws.dataValidations.model['C11'] = undefined
 
   // ── Repuestos / actividades (hasta 20 filas, de la 6 a la 25)
   const rp = wb.getWorksheet('Repuestos - Servicios')

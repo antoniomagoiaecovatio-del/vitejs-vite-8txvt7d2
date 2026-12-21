@@ -24,6 +24,28 @@ export const VALIDEZ_INICIAL = '15'
 
 export const FILAS_REPUESTOS = 20
 
+export const MAX_TRASLADOS = 6
+
+export const trasladoVacio = () => ({ vehiculo: '', km: '', peajes: '' })
+
+const comoTexto = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '')
+
+/**
+ * Traslados (vehículo + km + peajes) de un presupuesto. Los presupuestos nuevos traen `traslados`; los anteriores
+ * (y sus PDF internos) traían un solo vehículo en vehiculo / km / peajes.
+ */
+export function trasladosDe(origen) {
+  const hay = (t) => t && (comoTexto(t.vehiculo) || comoTexto(t.km) || comoTexto(t.peajes))
+  if (Array.isArray(origen?.traslados) && origen.traslados.some(hay)) {
+    return origen.traslados
+      .filter(hay)
+      .slice(0, MAX_TRASLADOS)
+      .map((t) => ({ vehiculo: comoTexto(t.vehiculo), km: comoTexto(t.km), peajes: comoTexto(t.peajes) }))
+  }
+  if (Array.isArray(origen?.traslados) || !hay(origen)) return [trasladoVacio()]
+  return [{ vehiculo: comoTexto(origen.vehiculo), km: comoTexto(origen.km), peajes: comoTexto(origen.peajes) }]
+}
+
 /** Datos de un presupuesto nuevo */
 export function datosVacios(hoyISO) {
   return {
@@ -32,9 +54,7 @@ export function datosVacios(hoyISO) {
     obra: '',
     descripcion: '',
     tipo: 'Post Venta',
-    vehiculo: '',
-    km: '',
-    peajes: '',
+    traslados: [trasladoVacio()], // uno por vehículo: { vehiculo, km, peajes }
     ingenieros: '',
     diasIngenieros: '',
     tecnicos: '',

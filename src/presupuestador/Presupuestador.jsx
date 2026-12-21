@@ -15,7 +15,7 @@ import { Aviso, Button, Campo, Card, Input, Segmentado, Select, Seccion, cx } fr
 import { TabNavigation, TabNavigationLink } from '../solicitudes/tremor/TabNavigation'
 import { inputStyles } from '../solicitudes/tremor/Input'
 import { calcular, num, repartoViatico, textoDias } from './lib/calculo'
-import { CONFIG_INICIAL, FILAS_REPUESTOS, TIPOS_SERVICIO, datosVacios } from './lib/config'
+import { CONFIG_INICIAL, FILAS_REPUESTOS, MAX_TRASLADOS, TIPOS_SERVICIO, datosVacios, trasladoVacio } from './lib/config'
 import { cargarFlota } from './lib/flota'
 import { registrarUso } from '../auth/registroUso'
 import { cargarConfig, guardarConfig, TablaFaltante } from './lib/datos'
@@ -190,7 +190,12 @@ function PestanaPresupuesto({ config, flota, tarifas, irAConfig }) {
   const lab = etiquetas(d.tipo)
   const calc = useMemo(() => calcular(d, config, flota, tarifas), [d, config, flota, tarifas])
   const vehiculos = flota
-  const hayVehiculo = vehiculos.some((v) => v.nombre === d.vehiculo)
+  const esVehiculo = (nombre) => vehiculos.some((v) => v.nombre === nombre)
+  const sinLista = d.traslados.filter((t) => t.vehiculo && !esVehiculo(t.vehiculo)).map((t) => t.vehiculo)
+  const setTraslado = (i, campo, valor) =>
+    setD((p) => ({ ...p, traslados: p.traslados.map((t, k) => (k === i ? { ...t, [campo]: valor } : t)) }))
+  const agregarTraslado = () => setD((p) => ({ ...p, traslados: [...p.traslados, trasladoVacio()] }))
+  const quitarTraslado = (i) => setD((p) => ({ ...p, traslados: p.traslados.filter((_, k) => k !== i) }))
 
   // Filas de repuestos visibles: hasta la última usada + 1 (mínimo 4)
   const ultimaUsada = d.repuestos.reduce((u, r, i) => (r.desc || r.cant || r.precio ? i : u), -1)
@@ -267,7 +272,7 @@ function PestanaPresupuesto({ config, flota, tarifas, irAConfig }) {
         </div>
         {carga?.error && <Aviso tipo="error">{carga.error}</Aviso>}
         {carga && !carga.error && (
-          <Aviso tipo={difiere || (d.vehiculo && !hayVehiculo) ? 'alerta' : 'info'}>
+          <Aviso tipo={difiere || sinLista.length ? 'alerta' : 'info'}>
             <p>Datos cargados desde <b className="break-all">{carga.archivo}</b>. Revisalos antes de volver a descargar.</p>
             {carga.totalPdf != null && (
               <p className="mt-1">
@@ -276,7 +281,7 @@ function PestanaPresupuesto({ config, flota, tarifas, irAConfig }) {
               </p>
             )}
             {!carga.completo && <p className="mt-1">Ese PDF no guarda las notas ni la validez: quedaron las que vienen por defecto.</p>}
-            {d.vehiculo && !hayVehiculo && <p className="mt-1">El vehículo «{d.vehiculo}» no está en la lista: elegilo de nuevo.</p>}
+            {sinLista.map((nombre) => <p key={nombre} className="mt-1">El vehículo «{nombre}» no está en la lista: elegilo de nuevo.</p>)}
             <div className="mt-2 flex gap-4">
               <button type="button" className="font-semibold underline" onClick={() => { setD(carga.previo); setCarga(null) }}>Deshacer la carga</button>
               <button type="button" className="underline" onClick={() => setCarga(null)}>Cerrar aviso</button>
@@ -298,22 +303,48 @@ function PestanaPresupuesto({ config, flota, tarifas, irAConfig }) {
         </Seccion>
 
         <Seccion titulo="2 · Traslado y logística">
-          <div className="grid gap-3 sm:grid-cols-3">
-            <Campo label="Vehículo">
-              <Select value={hayVehiculo ? d.vehiculo : ''} onChange={(e) => set('vehiculo', e.target.value)}>
-                <option value="">— Elegir —</option>
-                {vehiculos.map((v) => <option key={v.nombre} value={v.nombre}>{v.nombre}</option>)}
-              </Select>
-            </Campo>
-            <Campo label="Distancia total ida y vuelta (km)"><Numero value={d.km} onChange={(v) => set('km', v)} placeholder="Ej: 140" /></Campo>
-            <Campo label="Cantidad de peajes (total del viaje, ida y vuelta)" ayuda="Sumá los peajes de ida y de vuelta."><Numero value={d.peajes} onChange={(v) => set('peajes', v)} placeholder="Ej: 2" /></Campo>
+          <div className="grid gap-3">
+            {d.traslados.map((t, i) => {
+              const c = calc.traslados[i]
+              const varios = d.traslados.length > 1
+              return (
+                <div key={i} className={varios ? 'rounded-md border border-gray-800 bg-gray-950/40 p-3' : ''}>
+                  {varios && (
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-gray-300">Vehículo {i + 1}</span>
+                      <button type="button" onClick={() => quitarTraslado(i)} className="text-xs text-gray-400 underline hover:text-red-300">Quitar</button>
+                    </div>
+                  )}
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <Campo label="Vehículo">
+                      <Select value={esVehiculo(t.vehiculo) ? t.vehiculo : ''} onChange={(e) => setTraslado(i, 'vehiculo', e.target.value)}>
+                        <option value="">— Elegir —</option>
+                        {vehiculos.map((v) => <option key={v.nombre} value={v.nombre}>{v.nombre}</option>)}
+                      </Select>
+                    </Campo>
+                    <Campo label="Distancia total ida y vuelta (km)"><Numero value={t.km} onChange={(v) => setTraslado(i, 'km', v)} placeholder="Ej: 140" /></Campo>
+                    <Campo label="Cantidad de peajes (total del viaje, ida y vuelta)" ayuda="Sumá los peajes de ida y de vuelta."><Numero value={t.peajes} onChange={(v) => setTraslado(i, 'peajes', v)} placeholder="Ej: 2" /></Campo>
+                  </div>
+                  {c.veh && (
+                    <p className="mt-2 text-xs text-gray-500">
+                      {c.veh.nombre}: {f1.format(c.veh.kmL)} km/l ({f1.format(c.consumo)} L/100 km) con {c.veh.combustible} a ARS {f0.format(c.precioLitro)} por litro.
+                      {c.litros > 0 && <> Consumo estimado: <b className="text-gray-300">{f1.format(c.litros)} litros</b>.</>}
+                    </p>
+                  )}
+                </div>
+              )
+            })}
           </div>
-          {calc.veh && (
-            <p className="mt-2 text-xs text-gray-500">
-              {calc.veh.nombre}: {f1.format(calc.veh.kmL)} km/l ({f1.format(calc.veh.consumo)} L/100 km) con {calc.veh.combustible} a ARS {f0.format(calc.precioLitro)} por litro.
-              {calc.litros > 0 && <> Consumo estimado del viaje: <b className="text-gray-300">{f1.format(calc.litros)} litros</b>.</>}
-            </p>
-          )}
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            {d.traslados.length < MAX_TRASLADOS ? (
+              <Button variante="secundario" onClick={agregarTraslado}><RiAddLine className="size-4" />Agregar otro vehículo</Button>
+            ) : <span className="text-xs text-gray-500">Máximo {MAX_TRASLADOS} vehículos.</span>}
+            {d.traslados.length > 1 && (
+              <div className="text-sm text-gray-300">
+                Total: <b className="tabular-nums text-gray-50">{f0.format(calc.km)} km</b> · <b className="tabular-nums text-gray-50">{f1.format(calc.litros)} litros</b> · <b className="tabular-nums text-gray-50">{f0.format(calc.cantPeajes)} peajes</b>
+              </div>
+            )}
+          </div>
         </Seccion>
 
         <div className="grid gap-4 md:grid-cols-2">
@@ -479,7 +510,7 @@ function PestanaPresupuesto({ config, flota, tarifas, irAConfig }) {
             <div className="text-xs font-medium uppercase tracking-wide text-gray-400">Presupuesto interno (USD)</div>
             <span className="inline-flex items-center gap-1 text-[11px] text-amber-300"><RiEyeOffLine className="size-3.5" />Solo interno</span>
           </div>
-          <Fila rotulo="Combustible" detalle={calc.veh ? `${calc.veh.nombre} · ${f1.format(calc.litros)} L` : 'Elegí un vehículo'} valor={f2.format(calc.combustible)} tenue={calc.combustible === 0} />
+          <Fila rotulo="Combustible" detalle={calc.traslados.length > 1 ? `${calc.traslados.length} vehículos · ${f1.format(calc.litros)} L` : calc.traslados[0].veh ? `${calc.traslados[0].veh.nombre} · ${f1.format(calc.litros)} L` : 'Elegí un vehículo'} valor={f2.format(calc.combustible)} tenue={calc.combustible === 0} />
           <Fila rotulo="Peajes" valor={f2.format(calc.peajes)} tenue={calc.peajes === 0} />
           <Fila rotulo="Mano de obra · Ingenieros" detalle={`${f0.format(num(d.ingenieros) ?? 0)} × ${f2.format(num(d.diasIngenieros) ?? 0).replace(',00', '')} días = ${f2.format(calc.jornadasIng)} jornadas`} valor={f2.format(calc.moIng)} tenue={calc.moIng === 0} />
           <Fila rotulo="Mano de obra · Técnicos" detalle={`${f0.format(num(d.tecnicos) ?? 0)} × ${f2.format(num(d.diasTecnicos) ?? 0).replace(',00', '')} días = ${f2.format(calc.jornadasTec)} jornadas`} valor={f2.format(calc.moTec)} tenue={calc.moTec === 0} />
