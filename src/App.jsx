@@ -507,7 +507,7 @@ const ACCESOS_EXTERNOS = [
     icono: RiCalendarCheckLine,
     color: '#f472b6',
     descripcion: 'Planilla de Google con el trabajo asignado al personal, día por día. Se abre en otra pestaña.',
-    url: 'https://docs.google.com/spreadsheets/d/1TAZGvuaJqsoPh5SI2KxeR14xHXZ550dvIAkx2I8EGHw/edit?usp=sharing',
+    url: 'https://docs.google.com/spreadsheets/d/10QdjRag7-CceU58zB6AfM-TlWrTTE0Sg1qYg1YV7180/edit?usp=sharing',
   },
 ];
 
